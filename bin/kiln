@@ -2228,6 +2228,8 @@ USAGE
   # a phone, with the same address-space limits); only the app around them differs.  Its own directory, so a
   # phone build and a TV build do not undo each other's packaging.
   [[ $kind == tv* ]] && out=$out-tv
+  # an app's own entry point for a TV (kiln-app.sh's tv_entry): played with a remote or a controller, not touch
+  [[ $kind == tv* && -n ${tv_entry:-} ]] && entry=$tv_entry
   # THE TV SIMULATOR's dyld would not start the app at the phone's layout ("no dyld cache": its shared cache is
   # mapped privately, as the watch Simulator's is, into the range the image's segments hold), so it takes the
   # watch Simulator's, up at 12 GB, and its own FASL cache.  A real TV keeps the phone's.

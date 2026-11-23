@@ -3696,6 +3696,8 @@ cmd_clean() {
 #                    open from Launchpad, Spotlight, the Dock or the Finder (Resources/modus.args says what it runs).
 #   --app=NAME       another app on the same runtime instead of the desk: its world is boot/NAME-world.lisp (it
 #                    loads the app, and saves it when KILN_CORE is set), built into $KILN_STATE/mac-NAME.
+#                    Or an app in its own repo beside kiln: $KILN_ROOT/NAME/kiln-app.sh, as kiln ios reads it,
+#                    names its world (app_world), its name, its bundle id and its entry (mac_entry, else entry).
 #   --entry=FORM     the app's entry point, what a run evaluates after the restore (build only; the desk's is
 #                    (kiln-mac-main)).  The same NAME runs it: kiln mac run --app=NAME.
 #   --rebuild        build the modus image even if modus has not changed since the last build.
@@ -3736,7 +3738,19 @@ cmd_mac() {
   local out=$KILN_STATE/mac world=$ROOT/boot/mac-desk.lisp
   if [[ -n $app_name ]]; then
     out=$KILN_STATE/mac-$app_name world=$ROOT/boot/$app_name-world.lisp
-    [[ -f $world ]] || die "kiln mac: no app named $app_name (no boot/$app_name-world.lisp)"
+    # AN APP KEPT IN ITS OWN REPO, beside kiln: its kiln-app.sh (as `kiln ios --app' reads it) names its world, its
+    # name and bundle, and its Mac entry point (mac_entry, else entry).  Read in a subshell: it sets `out', the
+    # phone's build directory, which is not this one.
+    if [[ ! -f $world && -f $KILN_ROOT/$app_name/kiln-app.sh ]]; then
+      local manifest m_name m_bundle m_entry
+      manifest=$( # shellcheck disable=SC1090
+                  source "$KILN_ROOT/$app_name/kiln-app.sh"
+                  printf '%s\n' "${app_world:-}" "${app_name:-}" "${bundle_id:-}" "${mac_entry:-${entry:-}}" )
+      { read -r world; read -r m_name; read -r m_bundle; read -r m_entry; } <<< "$manifest"
+      name=${name:-$m_name} bundle_id=${bundle_id:-$m_bundle} entry=${entry:-$m_entry}
+      [[ -f $world ]] || die "kiln mac: $app_name/kiln-app.sh names no world kiln can find (app_world=$world)"
+    fi
+    [[ -f $world ]] || die "kiln mac: no app named $app_name (no boot/$app_name-world.lisp, no $app_name/kiln-app.sh)"
     [[ $sub == run || $sub == install || -n $entry ]] || die "kiln mac: --app=$app_name needs --entry=FORM, its entry point"
   else
     entry=${entry:-(kiln-mac-main)}

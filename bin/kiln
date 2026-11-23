@@ -2068,6 +2068,25 @@ USAGE
   KILN_ROOT="$KILN_ROOT" bash "$ROOT/boot/image.sh" "$@"
 }
 
+# CHECK-DEVICE-LAYOUT: a phone or iPad app's segments must end below 0x180000000, where an A12X iPad (iPad8,3,
+# iOS 26) maps the dyld shared cache -- reaching it, the app gets no shared region and quits at launch with
+# "Library not loaded" (see the layout in cmd_ios).  Refused here, where the numbers can be read, rather than there.
+check_device_layout() {
+  local bin=$1 top
+  # (the BSD awk has no strtonum: the hex is read by hand; doubles hold these addresses exactly)
+  top=$(otool -l "$bin" 2>/dev/null | awk '
+    function hex(s,   i, n, c) { s = tolower(s); sub(/^0x/, "", s); n = 0
+      for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)) - 1; n = n * 16 + c }
+      return n }
+    /segname/ { seg = $2 }
+    /vmaddr/  { addr = hex($2) }
+    /vmsize/  { if (seg != "__PAGEZERO" && seg != "__LINKEDIT" && addr + hex($2) > top) top = addr + hex($2) }
+    END { printf "%X", top }')
+  [[ -n $top ]] || die "kiln ios: could not read the segments of $bin"
+  (( 16#$top <= 16#180000000 )) ||
+    die "kiln ios: the image reserves up to 0x$top, over 0x180000000 where an iPad maps its shared cache (a smaller MODUS_JIT_ARENA_SIZE, or KILN_IOS_* bases lower)"
+}
+
 cmd_ios() {
   # THE IPHONE APP, built from this workspace: modus running glass on the
   # phone's own screen, with the media player.  Everything happens on THIS Mac:
@@ -2173,9 +2192,16 @@ USAGE
   # AND THE HEAP SITS RIGHT ABOVE THE COMPACT REGION (it stayed where the 822 MB region had put it, leaving a
   # 760 MB hole): above it, the 473 MB arena ran the layout to 0x1B6000000 -- past what a phone grants an app
   # without the extended-virtual-addressing entitlement, so the kernel would not create the process (launchd
-  # spawn ENOMEM; no crash report, the app just closes).  Moved down, it ends near 0x185000000, below the 1 GB
+  # spawn ENOMEM; no crash report, the app just closes).  Moved down, it ended at 0x188000000, below the 1 GB
   # layout that ran.  (A 32 MB arena would have done it too, but the Mac's world load faults in one.)
-  local heap_size=60000000 midpoint=2F800000 world=${app_world:-ios-world.lisp} layout_extra="MODUS_REGION_SIZE=1100000"
+  # AND NOT PAST 0x180000000, WHERE AN A12X iPAD (iPad8,3, iOS 26) MAPS ITS dyld SHARED CACHE: an image reserving
+  # over it gets no shared region, dyld finds no system framework (AudioToolbox, first), and the app quits at
+  # launch -- an iPhone 15 Pro, its cache elsewhere, never showed it.  So the arena is 256 MB, not 512: the image
+  # ends at 0x178000000.  The worlds' code is a few hundred functions (the desk's 81, hello3d's ~300); the rest
+  # of the arena is data pages growing down.  CHECK-DEVICE-LAYOUT, after packaging, refuses an image that reaches
+  # the cache.  MODUS_JIT_ARENA_SIZE in the environment still wins.
+  local heap_size=60000000 midpoint=2F800000 world=${app_world:-ios-world.lisp}
+  local layout_extra="MODUS_REGION_SIZE=1100000 MODUS_JIT_ARENA_SIZE=${MODUS_JIT_ARENA_SIZE:-10000000}"
   if [[ $kind == watch ]]; then
     out=$KILN_STATE/watch
     code_base=300010000 conv_delta=2FA000000 heap_base=33A000000 arena_base=3AC000000
@@ -2345,6 +2371,7 @@ USAGE
       host/ios/build-ios.sh "$out/modus.elf" "$out/Modus-$kind.app" "$kind" "$ident" "$profile" ) \
     > "$out/package.log" 2>&1 || die "kiln ios: packaging failed — see $out/package.log"
   note "app       $out/Modus-$kind.app"
+  [[ $kind == device ]] && check_device_layout "$out/Modus-device.app/modus"
 
   # THE OVER-THE-AIR PACKAGE: the signed app under Payload/, written beside and moved into place, so
   # a running `kiln ios serve' never hands out half a file

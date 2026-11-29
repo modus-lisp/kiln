@@ -3,6 +3,7 @@
 # Regenerate with:  bin/kiln lock
 # Format: <repo>  <branch>  <commit>
 
+bobbin          main    74be16843a6eb0953fa81080b152b686b47779a8
 brotli-pure     master  e7ba1fc305ca2b735dddfeecd02b7ad6de79de1b
 cabinet         master  8064e5c9f7489ece3675c104af912dbedb789d13
 cairn           master  1154b4495772f698d873a2781a63c71a50c83111
@@ -14,6 +15,7 @@ cl-nostr        master  d891b03a3ad0e8e28f8d1b9141f7a9a48622758e
 cl-sev-snp      main    dfa76291c00f13f68c46e14cc59e542ec28b0619
 cl-tor          master  1ffbfe8b8e4ec17dbb315e458ea09597427b6cfd
 cl-transport    master  e8767dad3dc958e5800d01cb047a8737526a4ce2
+comb            main    b977f100a08cfa3e69855f57bff24658f935c983
 conch           master  6a7f67ab71c845e2b729829bb64b7f1ee5dff470
 cram            master  3b2ebfbd1881a2a815092e2ad60d1837ed8f6e42
 dist            main    f3ebe6577ac6e54f6a4721724c4c60a5f62fcccc

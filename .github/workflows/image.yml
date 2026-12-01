@@ -1,7 +1,7 @@
 # The end-to-end gate: build the image the way a person would, then make the
 # desktop prove itself inside it.  glass's self-test draws a known pattern,
 # reads it back through an in-process RFB client and asserts the pixels, so a
-# green run here means the whole stack — cairn's clone, the McCLIM build, the
+# green run here means the whole stack — cairn's clone, the core build, the
 # saved core — actually produced a working display.
 name: image
 
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Compiling McCLIM from source is the long pole, and it only happens once.
+    # Cloning the repos and building the core is the long pole, and it only happens once.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

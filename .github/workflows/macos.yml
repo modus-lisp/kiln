@@ -29,7 +29,7 @@ concurrency:
 jobs:
   turnkey:
     runs-on: macos-latest
-    # Cloning 38 repos and compiling McCLIM from source is the long pole, once.
+    # Cloning the repos and building the core is the long pole, once.
     timeout-minutes: 60
     env:
       MODUS_ROOT: ${{ github.workspace }}/modus-lisp
@@ -100,12 +100,10 @@ jobs:
           # and a gate that only passes against a fresh compile does not say much about it.
           fail=0
           KILN_CORE_FILE="$KILN_ETC/modus.core.sbcl-$(sbcl --version | awk '{print $2}')"
-          for g in glass/inspect/density-gate.lisp \
-                   glass/inspect/chrome-scale-gate.lisp \
-                   glass/inspect/menu-gesture-gate.lisp \
-                   glass/inspect/mic-gate.lisp \
-                   glass/inspect/focus-history-gate.lisp \
-                   glass/inspect/content-scale-gate.lisp; do
+          # The other five this ran (density, chrome-scale, menu-gesture, focus-history,
+          # content-scale) drove the McCLIM desktop; glass removed them with it, and they live
+          # in glass-mcclim now.
+          for g in glass/inspect/mic-gate.lisp; do
             [ -f "$g" ] || { echo "::error::$g is missing"; fail=1; continue; }
             echo "== $g"
             sbcl --core "$KILN_CORE_FILE" --dynamic-space-size 4096 \
@@ -152,12 +150,12 @@ jobs:
 
           # ASK THE RUNNING DESKTOP, rather than grepping its log: a log line says something
           # was printed, and this says the thing is there and answering.
+          # The control socket evaluates in GLASS.WM; the window manager's state is its
+          # compositor thread's own, so the form asks through WM-SESSION-CALL.
           out=$(./bin/kiln eval '(list :name glass:*desktop-name*
-                                       :surfaces (length (clim-glass::glass-port-surfaces
-                                                          (clim-glass:find-glass-port)))
-                                       :menu (length (clim-glass::wm-default-menu))
-                                       :scale (clim-glass:seat-scale
-                                               (clim-glass:port-seat (clim-glass:find-glass-port))))' 2>&1)
+                                       :surfaces (length (wm-session-call nil (function wm-surfaces)))
+                                       :menu (length (wm-available-apps))
+                                       :density (wm-session-call nil (function wm-density)))' 2>&1)
           echo "--- what it answered ---"
           echo "$out"
           case "$out" in
@@ -173,13 +171,10 @@ jobs:
           # gives it and needs no pty, no shell and no device.  That exercises the part worth
           # exercising — spawn, compositor, the root menu's own entry — on a machine that has
           # none of the things a terminal wants.
-          before=$(./bin/kiln eval '(length (clim-glass::glass-port-surfaces (clim-glass:find-glass-port)))' 2>&1 | tr -dc '0-9')
-          ./bin/kiln eval '(progn (clim-glass::wm-spawn-spec (clim-glass:find-glass-port)
-                                    (cdr (assoc "Files" (clim-glass::wm-default-menu) :test (function equal))))
-                                  :opened)' >/dev/null 2>&1
+          before=$(./bin/kiln eval '(length (wm-session-call nil (function wm-surfaces)))' 2>&1 | tr -dc '0-9')
+          ./bin/kiln eval '(progn (wm-session-call nil (lambda (wm) (wm-open wm "Files"))) :opened)' >/dev/null 2>&1
           sleep 5
-          out=$(./bin/kiln eval '(mapcar (function clim-glass:wm-surface-title)
-                                         (clim-glass::glass-port-surfaces (clim-glass:find-glass-port)))' 2>&1)
+          out=$(./bin/kiln eval '(wm-session-call nil (lambda (wm) (mapcar (function surf-title) (wm-surfaces wm))))' 2>&1)
           echo "windows now: $out  (was $before)"
           case "$out" in
             *Files*) echo "::notice::the WM opened a window: $(echo "$out" | tr '\n' ' ')" ;;

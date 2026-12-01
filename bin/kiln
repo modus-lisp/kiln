@@ -304,7 +304,7 @@ cmd_container() {
   fi
 
   ensure_engine_up
-  note "building $IMAGE with $ENGINE (this compiles McCLIM once; expect several minutes)"
+  note "building $IMAGE with $ENGINE (this compiles the desktop once; expect several minutes)"
   set_dns_args
   if [[ $ENGINE == container ]]; then
     with_kernel container build ${DNS_ARGS[@]+"${DNS_ARGS[@]}"} ${build_opts[@]+"${build_opts[@]}"} \
@@ -421,14 +421,14 @@ host_prereqs() {
   have_sbcl || die "no sbcl on PATH (or KILN_SBCL is not executable).
   kiln local runs on this machine's Lisp.  brew install sbcl, or use kiln run."
   [[ -f $HOME/quicklisp/setup.lisp ]] || die "no Quicklisp at ~/quicklisp.
-  The desktop needs McCLIM, which comes from Quicklisp.  Install it from
+  The core takes a few third-party systems (chipz, jzon) from Quicklisp.  Install it from
   https://beta.quicklisp.org/quicklisp.lisp, or use kiln run."
   [[ -d $KILN_ROOT/glass ]] || die "no checkouts at $KILN_ROOT.
   kiln local reads the sibling repos in place.  Fetch them:  kiln setup
   (or point KILN_ROOT at an existing workspace, or unpack a bundle.)"
 }
 
-# The core is what makes a start instant rather than a minute of McCLIM. Built
+# The core is what makes a start instant rather than a minute of compiling. Built
 # once per machine, and only when missing -- editing a repo does NOT invalidate
 # it, because ASDF still loads changed systems over the top on the next start.
 # `kiln local --rebuild' is the button for when you want it re-dumped anyway.
@@ -453,7 +453,7 @@ ensure_local_core() {
   if [[ -f $core && -z ${KILN_REBUILD:-} ]]; then
     note "core is stale (build recipe changed) — rebuilding"
   else
-    note "building a core for this machine (McCLIM takes a few minutes)"
+    note "building a core for this machine (a few minutes, once)"
   fi
   KILN_SOURCE_TREE="$KILN_ROOT" KILN_CORE="$core" \
     sbcl --dynamic-space-size 4096 --script "$ROOT/boot/build.lisp" || die "core build failed"
@@ -681,7 +681,7 @@ cmd_build() {
   This runs on this machine's Lisp: cairn to clone, SBCL to build the core.
   brew install sbcl, or use kiln container instead."
   [[ -f $HOME/quicklisp/setup.lisp ]] || die "no Quicklisp at ~/quicklisp.
-  The desktop needs McCLIM, which comes from Quicklisp.  Install it from
+  The core takes a few third-party systems (chipz, jzon) from Quicklisp.  Install it from
   https://beta.quicklisp.org/quicklisp.lisp, or use kiln container instead."
 
   local dest=${1:-$KILN_ROOT} seed
@@ -705,7 +705,7 @@ cmd_build() {
 
   # ...and the core, which is the other half of what `kiln container' does inside the image.
   # ENSURE_LOCAL_CORE is the same one `kiln local' would reach for; calling it here means a
-  # first start is instant instead of a surprise minute of McCLIM.
+  # first start is instant instead of a surprise minute of compiling.
   KILN_ROOT="$dest" ensure_local_core
   note "core      $(local_core_path)"
   note "done      kiln local --view"
@@ -809,9 +809,9 @@ cmd_desktop() {
   # A LISP LISTENER, NOT A HOST SHELL.  `terminal' is a pty on the machine underneath, which is
   # the one thing on this desktop that is not part of the environment it is a desktop FOR: it
   # answers `ls', not `(room)', and nothing you type into it can see the image it is running in.
-  # :clim-listener is already in the core (boot/build.lisp), so this costs nothing to start and
-  # is the same window minus the detour through bash.
-  local -a args=(--view --apps=clim-listener::listener --control --speaker=on --mic=auto)
+  # glass/wm's Lisp listener (glass/repl) is already in the core (boot/build.lisp), so this costs
+  # nothing to start and is the same window minus the detour through bash.
+  local -a args=(--view --apps=Lisp --control --speaker=on --mic=auto)
   local voice="" ears="" vd sd
   vd=$(chord_voice_dir); sd=$(stave_model_dir)
 
@@ -979,7 +979,7 @@ cmd_local() {
       --resume)     KILN_RESUME=${val:-1} ;;
       --control)    control=${val:-auto} ;;
       --audio)      audio=${val:-auto} ;;
-      --apps)       apps=${val:?--apps=clim-listener::listener,...} ;;
+      --apps)       apps=${val:?--apps=Lisp,Files,...} ;;
       --size)       size=${val:?--size=WxH} ;;
       --wallpaper)  wallpaper=${val:?--wallpaper=PATH} ;;
       --voice)      voice=${val:?--voice=PATH-to-graph} ;;
@@ -1092,6 +1092,12 @@ cmd_local() {
     printf '(load "%s/src/debugger.lisp")\n' "$VESSEL"
     printf '(kiln-install-debugger)\n\n'
 
+    # THE DESKTOP'S SHARED PIECES -- glass/wm and the systems its menu offers, the control
+    # wire, a window's name -- from vessel's wm-desktop.lisp, which the container's
+    # serve-desktop.lisp loads too, so the two desktops cannot drift.
+    printf '(load "%s/src/wm-desktop.lisp")\n' "$VESSEL"
+    printf '(defparameter *kiln-wm-audio* nil)\n\n'
+
     [[ -n $size || -n $wallpaper || -n $vnc || -n $vnc_sock || -n $view ]] &&
       printf '(setf glass:*desktop-name* "modus-lisp :: glass desktop :%s")\n\n' "$display"
 
@@ -1112,13 +1118,13 @@ cmd_local() {
       if [[ $control == auto ]]; then
         # A SOCKET FILE, not a port.  This is an unauthenticated EVAL: whoever
         # reaches it runs Lisp in this image.  0600 and SO_PEERCRED beat loopback.
-        printf '(clim-glass:start-control-socket :path (glass:socket-path "kiln-%s.control"))\n' "$display"
+        printf '(kiln-start-control-socket :path (glass:socket-path "kiln-%s.control"))\n' "$display"
         printf '(format t "~&kiln: control  ~a~%%" (glass:socket-path "kiln-%s.control"))\n\n' "$display"
       elif [[ $control == /* ]]; then
-        printf '(clim-glass:start-control-socket :path "%s")\n' "$control"
+        printf '(kiln-start-control-socket :path "%s")\n' "$control"
         printf '(format t "~&kiln: control  %s~%%")\n\n' "$control"
       else
-        printf '(clim-glass:start-control-socket :port %s)\n' "$control"
+        printf '(kiln-start-control-socket :port %s)\n' "$control"
         printf '(format t "~&kiln: control  127.0.0.1:%s (unauthenticated eval)~%%")\n\n' "$control"
       fi
     fi
@@ -1126,41 +1132,49 @@ cmd_local() {
     if [[ -n $audio ]]; then
       local ap=${audio}; [[ $ap == auto ]] && ap=$((5910 + display))
       # AUDIO FOLLOWS THE SCREEN, because the gateway makes it follow the screen.  GLASS-ENDPOINT
-      # derives the other three endpoints from where the desktop is: a PORT gives port+10/+11 on
-      # the same host, a PATH gives the siblings beside it -- kiln-5.rfb -> kiln-5.audio/.mic.  So
-      # a socket-file desktop whose mixer listens on TCP is a mixer nobody can reach: the gateway
-      # spends the session retrying a kiln-N.audio that was never created, reporting "silence until
-      # it answers", and the desktop has no voice and no ear.  That is exactly what it did.
-      #
-      # AND THE MIC, which was simply never started.  The mix is only half of it: the ear -- what
-      # dictation and anything else listening actually reads -- lives behind kiln-N.mic, and the
-      # gateway CONNECTS there to deliver the phone's microphone.  Without it the phone's audio
-      # arrives at the box and is dropped on the floor one hop short of the thing waiting for it.
+      # derives the other endpoints from where the desktop is: a PORT gives port+10/+11 on the
+      # same host, a PATH gives the siblings beside it -- kiln-5.rfb -> kiln-5.audio/.mic.
+      local abase=""
       if [[ -n $vnc_sock ]]; then
-        local abase; if [[ $vnc_sock == auto ]]; then
-          abase="(glass:socket-path \"kiln-$display.rfb\")"
+        if [[ $vnc_sock == auto ]]; then abase="(glass:socket-path \"kiln-$display.rfb\")"
+        else abase="\"$vnc_sock\""; fi
+      fi
+      # THE SOUND IS THE SCREEN'S when there is one: glass/wm mixes what its windows play and
+      # serves it itself (START-WM's AUDIO-PORT / AUDIO-PATH), and that mixer becomes glass's
+      # session mixer.  Starting glass's own first would leave the windows playing into a
+      # mixer nobody listens to.  With no screen, glass's session mixer as before.
+      if [[ -n $view || -n $vnc || -n $vnc_sock ]]; then
+        if [[ -n $abase ]]; then
+          printf '(setf *kiln-wm-audio* (list :audio-path (glass:socket-sibling %s "audio")))\n' "$abase"
+          printf '(format t "~&kiln: audio    ~a~%%" (getf *kiln-wm-audio* :audio-path))\n'
         else
-          abase="\"$vnc_sock\""
+          printf '(setf *kiln-wm-audio* (list :audio-port %s))\n' "$ap"
+          printf '(format t "~&kiln: audio    %s:%s~%%")\n' "$addr" "$ap"
         fi
+      elif [[ -n $abase ]]; then
         printf '(let ((start (find-symbol "START-SESSION-AUDIO" :glass))\n'
-        printf '      (ear   (find-symbol "START-SESSION-MIC" :glass))\n'
-        printf '      (apath (glass:socket-sibling %s "audio"))\n' "$abase"
-        printf '      (mpath (glass:socket-sibling %s "mic")))\n' "$abase"
+        printf '      (apath (glass:socket-sibling %s "audio")))\n' "$abase"
         printf '  (if (and start (fboundp start))\n'
         printf '      (progn (funcall start :path apath)\n'
         printf '             (format t "~&kiln: audio    ~a~%%" apath))\n'
-        printf '      (format t "~&kiln: audio    unavailable (:glass/audio-stream not loaded)~%%"))\n'
+        printf '      (format t "~&kiln: audio    unavailable (:glass/audio-stream not loaded)~%%")))\n'
+      else
+        printf '(let ((start (find-symbol "START-SESSION-AUDIO" :glass)))\n'
+        printf '  (if (and start (fboundp start))\n'
+        printf '      (progn (funcall start :port %s :address "%s")\n' "$ap" "$addr"
+        printf '             (format t "~&kiln: audio    %s:%s~%%"))\n' "$addr" "$ap"
+        printf '      (format t "~&kiln: audio    unavailable (:glass/audio-stream not loaded)~%%")))\n'
+      fi
+      # ...and the way back in, the peer's microphone, beside it.
+      if [[ -n $abase ]]; then
+        printf '(let ((ear (find-symbol "START-SESSION-MIC" :glass))\n'
+        printf '      (mpath (glass:socket-sibling %s "mic")))\n' "$abase"
         printf '  (if (and ear (fboundp ear))\n'
         printf '      (progn (funcall ear :path mpath)\n'
         printf '             (format t "~&kiln: mic      ~a~%%" mpath))\n'
         printf '      (format t "~&kiln: mic      unavailable (:glass/mic-stream not loaded)~%%")))\n\n'
       else
-        printf '(let ((start (find-symbol "START-SESSION-AUDIO" :glass))\n'
-        printf '      (ear   (find-symbol "START-SESSION-MIC" :glass)))\n'
-        printf '  (if (and start (fboundp start))\n'
-        printf '      (progn (funcall start :port %s :address "%s")\n' "$ap" "$addr"
-        printf '             (format t "~&kiln: audio    %s:%s~%%"))\n' "$addr" "$ap"
-        printf '      (format t "~&kiln: audio    unavailable (:glass/audio-stream not loaded)~%%"))\n'
+        printf '(let ((ear (find-symbol "START-SESSION-MIC" :glass)))\n'
         printf '  (if (and ear (fboundp ear))\n'
         printf '      (progn (funcall ear :port %s :address "%s")\n' "$((ap + 1))" "$addr"
         printf '             (format t "~&kiln: mic      %s:%s~%%"))\n' "$addr" "$((ap + 1))"
@@ -1168,8 +1182,6 @@ cmd_local() {
       fi
     fi
 
-    # THE VOICE IS OPT-IN TOO.  glass used to switch it on merely because a model
-    # file happened to be on the disk, which is a capability arriving by accident.
     [[ -n $voice ]] && {
       printf '(let ((var (find-symbol "*SPEECH-VOICE*" :glass)))\n'
       printf '  (when (and var (boundp var))\n'
@@ -1421,79 +1433,66 @@ cmd_local() {
 
     # ---- the screen, LAST, because whatever draws it keeps the main thread ----
     #
-    # --view is the one-image shape: the desktop composites into a framebuffer and SDL
-    # puts that framebuffer on your screen, in this process, with NO WIRE AT ALL.  No
-    # port, no socket file, no RFB handshake, no encode/decode -- the viewer reads the
-    # pixels where they already are.  RUN-WM is the same thing with a listener bolted
-    # into the middle of it, which is worth having when the viewer is elsewhere and is
-    # pure ceremony when it is not.
+    # glass's window manager, glass/wm (glass.wm:START-WM / SERVE-WM).  The McCLIM desktop this
+    # used to start was removed from glass on 2026-11-25 and lives in glass-mcclim.
+    local w=1280 h=800
+    [[ -n $size ]] && { w=${size%%x*}; h=${size##*x}; }
+    if [[ -n $wallpaper && ( -n $view || -n $vnc || -n $vnc_sock ) ]]; then
+      printf '(format t "~&kiln: wallpaper ignored -- glass/wm draws its own background~%%")\n'
+    fi
     #
-    # Two threads and not two processes: SDL owns the main thread because Cocoa insists
-    # on it, so the compositor gets the background one.
+    # --view: a window on this screen, in this process.  SDL owns the main thread because
+    # Cocoa insists on it, so the window manager's listener gets a background one.  The window
+    # reads the screen over a 0600 socket file in glass's runtime directory: glass-sdl's
+    # wire-free path attaches to a McCLIM seat (CLIM-GLASS:ATTACH-SEAT-LOCAL), and glass/wm has
+    # no equivalent yet.  What that costs until it does: the window's edge does not resize the
+    # desktop, it scales the picture.  Sound plays in-process either way -- glass/wm's mixer is
+    # glass's session mixer, which is what the window plays.
+    #
+    # THE DENSITY IS ASKED BEFORE THE SESSION IS MADE, not after the window opens: a viewer
+    # only learns its display's scale when it has a window, and by then the first windows
+    # have been laid out.  DISPLAY-SCALE measures with a 1x1 hidden window and throws it away.
     if [[ -n $view ]]; then
       [[ -d $KILN_ROOT/glass-sdl ]] || die "--view needs glass-sdl at $KILN_ROOT/glass-sdl"
-      local w=1280 h=800
-      [[ -n $size ]] && { w=${size%%x*}; h=${size##*x}; }
       printf '(handler-bind ((warning (function muffle-warning)))\n'
       printf '  (let ((*standard-output* (make-broadcast-stream)))\n'
       printf '    (asdf:load-system :glass-sdl)))\n\n'
-      # THE DENSITY IS ASKED BEFORE THE SESSION IS MADE, not after the window opens.  A
-      # viewer only learns its display's scale when it has a window, and by then the apps
-      # below have already been spawned at whatever ppem they were handed -- a terminal
-      # booted at 1x with sharp chrome around small text.  DISPLAY-SCALE measures with a
-      # 1x1 hidden window and throws it away, so the session is built knowing.  An
-      # ordinary display answers 1 and nothing changes.
       printf '(let* ((scale (glass-sdl:display-scale))\n'
-      printf '       (p (clim-glass:make-wm-session :width (round (* %s scale))\n' "$w"
-      printf '                                      :height (round (* %s scale))\n' "$h"
-      printf '                                      :scale scale'
-      [[ -n $wallpaper ]] && printf ' :background "%s" :background-mode :cover' "$wallpaper"
-      printf ')))\n'
-      printf '  (clim-glass:start-wm-session p (list'
-      local a; local IFS=,
-      for a in $apps; do
-        [[ -z $a ]] && continue
-        if [[ $a == terminal ]]; then printf ' (list :terminal :cols 80 :rows 24 :ppem 14)'
-        else printf ' (list (let ((*package* (find-package :clim-glass))) (read-from-string "%s")))' "$a"; fi
-      done
-      unset IFS
-      printf '))\n'
-      printf '  (sb-thread:make-thread (lambda () (clim-glass:run-wm-loop p)) :name "kiln-wm")\n'
-      printf '  (format t "~&kiln: window   one image, no wire~%%")\n'
-      printf '  (finish-output)\n'
-      # CLOSING THE WINDOW ENDS THE SESSION.  VIEW returns when the window closes, and
-      # without this the image would sit there with a compositor thread still running and
-      # a REPL on stdin — a desktop nobody can see, still holding its session lock.  The
-      # window IS the desktop in this mode, so closing it is not "detach", it is "stop".
-      printf '  (unwind-protect (glass-sdl:view :seat (clim-glass:port-seat p)\n'
-      printf '                                  :mic :%s :audio %s)\n' \
-             "$mic" "$([[ $speaker == on ]] && echo t || echo nil)"
-      printf '    (format t "~&kiln: window closed — stopping ~a~%%" *kiln-session-name*)\n'
+      printf '       (path (glass:socket-path "kiln-%s.view.rfb")))\n' "$display"
+      printf '  (multiple-value-bind (listener network compositor)\n'
+      printf '      (apply (function glass.wm:start-wm) %s\n' "$((5900 + display))"
+      printf '             :rfb-path path :address "%s"\n' "$addr"
+      printf '             :width (round (* %s scale)) :height (round (* %s scale))\n' "$w" "$h"
+      printf '             :density (max 1 (round scale))\n'
+      printf '             :apps (glass.wm:wm-available-apps)\n'
+      printf '             :open (kiln-wm-labels "%s")\n' "$apps"
+      printf '             *kiln-wm-audio*)\n'
+      printf '    (declare (ignore network compositor))\n'
+      printf '    (sb-thread:make-thread (lambda () (glass-repl:run-listener listener)) :name "kiln-wm-listener")\n'
+      printf '    (format t "~&kiln: window   one image; the screen on ~a~%%" path)\n'
       printf '    (finish-output)\n'
-      printf '    ;; EXIT runs the exit hooks, which is what puts the session lock back.\n'
-      printf '    (sb-ext:exit :code 0)))\n'
+      # CLOSING THE WINDOW ENDS THE SESSION.  The window IS the desktop in this mode, so
+      # closing it is not "detach", it is "stop" -- and EXIT runs the exit hooks, which is
+      # what puts the session lock back.
+      printf '    (unwind-protect (glass-sdl:view :host (format nil "unix:~a" path)\n'
+      printf '                                    :mic :%s :audio %s)\n' \
+             "$mic" "$([[ $speaker == on ]] && echo t || echo nil)"
+      printf '      (format t "~&kiln: window closed — stopping ~a~%%" *kiln-session-name*)\n'
+      printf '      (finish-output)\n'
+      printf '      (sb-ext:exit :code 0))))\n'
     elif [[ -n $vnc || -n $vnc_sock ]]; then
-      local w=1280 h=800
-      [[ -n $size ]] && { w=${size%%x*}; h=${size##*x}; }
-      printf '(clim-glass:run-wm\n  (list'
-      local a; local IFS=,
-      for a in $apps; do
-        [[ -z $a ]] && continue
-        if [[ $a == terminal ]]; then printf ' (list :terminal :cols 80 :rows 24 :ppem 14)'
-        else printf ' (list (let ((*package* (find-package :clim-glass))) (read-from-string "%s")))' "$a"; fi
-      done
-      unset IFS
-      printf ')\n  :width %s :height %s\n' "$w" "$h"
-      [[ -n $wallpaper ]] && printf '  :background "%s" :background-mode :cover\n' "$wallpaper"
+      # A SOCKET FILE's port is only the session's name for it (START-WM's RFB-PATH).
+      local vp=$((5900 + display))
+      [[ -z $vnc_sock && $vnc != auto ]] && vp=$vnc
+      printf '(apply (function glass.wm:serve-wm) %s\n' "$vp"
+      printf '       :width %s :height %s :address "%s"\n' "$w" "$h" "$addr"
+      printf '       :apps (glass.wm:wm-available-apps)\n'
+      printf '       :open (kiln-wm-labels "%s")\n' "$apps"
       if [[ -n $vnc_sock ]]; then
-        local sp=$vnc_sock
-        [[ $sp == auto ]] && printf '  :kind :rfb-unix :path (glass:socket-path "kiln-%s.rfb")\n' "$display" \
-                          || printf '  :kind :rfb-unix :path "%s"\n' "$sp"
-      else
-        local vp=$vnc; [[ $vp == auto ]] && vp=$((5900 + display))
-        printf '  :port %s :address "%s"\n' "$vp" "$addr"
+        [[ $vnc_sock == auto ]] && printf '       :rfb-path (glass:socket-path "kiln-%s.rfb")\n' "$display" \
+                                || printf '       :rfb-path "%s"\n' "$vnc_sock"
       fi
-      printf '  )\n'
+      printf '       *kiln-wm-audio*)\n'
     else
       # Nothing blocking was asked for.  If services are running, park; if not,
       # fall off the end into the REPL, which is the whole point of the default.
@@ -1507,26 +1506,26 @@ cmd_local() {
     fi
   } > "$boot"
 
-  # nostr is an RFB CLIENT of this desktop, so it needs a wire to reach it.  --view is
-  # a desktop with NO wire, which is its whole point -- so it cannot carry nostr, and
-  # saying so here beats a gateway that starts and then cannot find a screen.
+  # nostr is an RFB CLIENT of this desktop, so it needs a wire to reach it.  --view keeps
+  # its screen to the window (a socket file only the window opens), so it cannot carry
+  # nostr, and saying so here beats a gateway that starts and then cannot find a screen.
   [[ -n $rfb && -z $nostr ]] && die "--rfb is a screen for the nostr gateway: add --nostr"
   [[ -n $rfb && ( -n $vnc || -n $vnc_sock || -n $view ) ]] &&
     die "--rfb is somebody else's screen: it does not go with --vnc, --vnc-socket or --view"
   if [[ -n $nostr && -z $vnc && -z $vnc_sock && -z $rfb ]]; then
-    die "--nostr needs a wire to the screen: add --vnc-socket (or --vnc). --view has none by design."
+    die "--nostr needs a wire to the screen: add --vnc-socket (or --vnc). --view keeps its screen to the window."
   fi
 
   if [[ -z $vnc && -z $vnc_sock && -z $view && -z $control && -z $audio && -z $gateway && -z $nostr && -z $sshd && -z $rfb ]]; then
     note "nothing enabled — the image and a REPL on stdin/stdout"
     note "ask for something:  --view  --vnc  --vnc-socket  --control  --audio"
     note "                    --gateway  --nostr"
-    note "                    --apps=clim-listener::listener  --size=WxH  --wallpaper=P"
+    note "                    --apps=Lisp,Files  --size=WxH"
     exec_local "" "$display" "$addr" "" ""
   fi
 
   if [[ -n $view ]]; then
-    note "desktop :$display — one image, no container, no wire: a window on this screen"
+    note "desktop :$display — one image, no container: a window on this screen"
   elif [[ -n $vnc || -n $vnc_sock ]]; then
     note "desktop :$display — one image, no container, no isolation"
   elif [[ -n $rfb ]]; then
@@ -1551,8 +1550,8 @@ kiln local [flags] — run the desktop on this machine, no container.
   --vnc-socket[=PATH]  serve the screen on a UNIX socket instead (no port)
   --control[=PORT|PATH] eval control socket; bare gives a 0600 socket file
   --audio[=PORT]       session audio mixer
-  --apps=LIST          startup windows: McCLIM frame classes, e.g.
-                       clim-listener::listener.  `terminal' is still accepted and
+  --apps=LIST          startup windows, by their menu labels: Lisp, Files, Browser,
+                       Media, ...  `terminal' (or Terminal) is still accepted and
                        is a pty on the HOST -- outside the image, and outside
                        everything the rest of this desktop can see
   --size=WxH           screen size (default 1280x800)
@@ -1684,7 +1683,7 @@ cmd_bundle() {
 # kiln-run — start the desktop from this bundle, on this machine's SBCL.
 #
 # No container: this is your user and your ports.  The first run builds a core
-# (McCLIM takes a few minutes); after that it starts in about a second.
+# (a few minutes); after that it starts in about a second.
 set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$HERE/repos
@@ -1696,10 +1695,10 @@ SBCL=${KILN_SBCL:-$(command -v sbcl || true)}
 # A core only runs under the SBCL that dumped it, so it is keyed by version.
 CORE=$CORE.sbcl-$("$SBCL" --version | awk '{print $2}' | tr -c 'A-Za-z0-9.\n' '-')
 [ -f "$HOME/quicklisp/setup.lisp" ] || {
-  echo "kiln: needs Quicklisp at ~/quicklisp (the desktop uses McCLIM)" >&2; exit 1; }
+  echo "kiln: needs Quicklisp at ~/quicklisp (the core takes chipz and jzon from it)" >&2; exit 1; }
 
 if [ ! -f "$CORE" ]; then
-  echo "kiln: building the core, once — McCLIM takes a few minutes" >&2
+  echo "kiln: building the core, once — a few minutes" >&2
   KILN_SOURCE_TREE="$ROOT" KILN_CORE="$CORE"     "$SBCL" --dynamic-space-size 4096 --script "$HERE/boot/build.lisp"
 fi
 
@@ -1714,7 +1713,7 @@ The modus-lisp desktop, as a folder.
     ./kiln-run                 vnc://127.0.0.1:5901
     GLASS_DISPLAY=3 ./kiln-run  ... on 5903 instead
 
-Needs SBCL and a Quicklisp at ~/quicklisp (McCLIM comes from there).  The first
+Needs SBCL and a Quicklisp at ~/quicklisp (for chipz and jzon).  The first
 run compiles and dumps modus.core beside this file; later runs reuse it.
 
 This is NOT the container.  It is your user, your files and your ports, and the
@@ -2005,7 +2004,7 @@ kiln modus [--work=DIR] [-- args…] — modus's own hosted Lisp, in the image.
 
   --work=DIR   the one host directory it can see (default: none at all)
 
-  NOT the desktop: that is mcclim-glass, and modus has no McCLIM.  For glass's
+  NOT the desktop: that runs on the SBCL core (glass/wm).  For glass's
   RFB server on modus — which now loads, threads and listens — see
   `kiln modus-rfb PORT'.
 USAGE
@@ -3943,7 +3942,7 @@ kiln modus-rfb PORT [--size=WxH] [--work=DIR] — glass's RFB server, on modus.
   This is the :glass system — packages, record, framebuffer, clipboard, perf,
   socket, rfb, zrle, over cram — loaded by modus's own compiler at start, with
   glass's per-client reader AND sender threads on modus's threads.  It is NOT
-  the desktop (mcclim-glass needs McCLIM; modus has none), so what a viewer
+  the desktop (that runs on the SBCL core), so what a viewer
   sees is a framebuffer, not a window manager.
 
   THE BINARY IS BAKED INTO THE IMAGE.  Editing the modus checkout changes

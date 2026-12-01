@@ -127,33 +127,95 @@ eng_build() {  # eng_build ENGINE LOG — builds the image; on a missing kernel,
   local eng=$1 log=$2
   local dns=(); [ "$eng" = container ] && dns=(--dns 1.1.1.1)
   if [ "$eng" = docker ]; then
-    ( cd "$KILN" && docker build --progress=plain -t modus-lisp/kiln . ) >"$log" 2>&1 && return 0
+    ( cd "$KILN" && docker build --progress=plain -t "$CI_IMAGE" . ) >"$log" 2>&1 && return 0
   else
-    ( cd "$KILN" && container build "${dns[@]}" --progress plain -t modus-lisp/kiln . ) >"$log" 2>&1 && return 0
+    ( cd "$KILN" && container build "${dns[@]}" --progress plain -t "$CI_IMAGE" . ) >"$log" 2>&1 && return 0
     if grep -q "default kernel not configured" "$log"; then
       echo "no guest kernel set; installing the recommended one"
       container system kernel set --recommended >>"$log" 2>&1 || return 1
-      ( cd "$KILN" && container build "${dns[@]}" --progress plain -t modus-lisp/kiln . ) >"$log" 2>&1 && return 0
+      ( cd "$KILN" && container build "${dns[@]}" --progress plain -t "$CI_IMAGE" . ) >"$log" 2>&1 && return 0
     fi
   fi
   return 1
 }
 
+# Its own tag and its own published port, so a CI run never replaces the modus-lisp/kiln image
+# `kiln run' uses, nor meets a desktop already on 5901.
+CI_IMAGE=${CI_IMAGE:-modus-lisp/kiln-ci}
+CI_RFB_PORT=${CI_RFB_PORT:-5999}
+
+# In a `ci-fresh --local' workspace the image is built from THIS workspace's commits: each
+# repo's committed HEAD, shallow, under kiln/.ci-sources/ (the Dockerfile copies it in, and
+# clone-org then finds every repo at its commit and clones nothing), and this scratch kiln's
+# repos.lock rewritten to name those commits.  The seed (cairn, seal, conch, cram, natrium,
+# cl-transport) still comes from GitHub at those commits, so those six must be pushed.
+stage_local_sources() {
+  rm -rf "$KILN/.ci-sources"; mkdir -p "$KILN/.ci-sources"
+  local lock="$KILN/repos.lock" new line name sha br n=0
+  new=$(mktemp)
+  while IFS= read -r line; do
+    case "$line" in \#*|"") printf '%s\n' "$line" >> "$new"; continue ;; esac
+    name=${line%% *}
+    git clone -q --depth 1 "file://$ROOT/$name" "$KILN/.ci-sources/$name" \
+      || { echo "::error::could not stage $name from $ROOT/$name"; rm -f "$new"; return 1; }
+    sha=$(git -C "$KILN/.ci-sources/$name" rev-parse HEAD)
+    br=$(git -C "$KILN/.ci-sources/$name" branch --show-current)
+    printf '%-15s %-16s %s\n' "$name" "${br:-main}" "$sha" >> "$new"
+    n=$((n+1))
+  done < "$lock"
+  mv "$new" "$lock"
+  echo "staged $n repos from this workspace's commits; repos.lock names them"
+}
+
+unstage_local_sources() {
+  rm -rf "$KILN/.ci-sources"
+  git -C "$KILN" checkout -q -- repos.lock 2>/dev/null || true
+}
+
+# image.yml, step for step, on Apple's `container' when it is running, else docker.
 image_build() {
-  local eng log; eng=$(ci_engine) || { echo "no container engine is running (Apple container or docker)"; return 1; }
-  echo "engine: $eng"
+  local eng log fail=0; eng=$(ci_engine) || { echo "no container engine is running (Apple container or docker)"; return 1; }
+  echo "engine: $eng, image $CI_IMAGE"
+  if [ -e "$ROOT/.ci-fresh-local" ]; then stage_local_sources || { unstage_local_sources; return 1; }; fi
   log=$(mktemp)
   if ! eng_build "$eng" "$log"; then
-    echo "image build failed; first errors:"; grep -n -m 15 -E "ERROR|rror|unhandled|debugger" "$log" | cut -c1-300; echo "last lines:"; tail -15 "$log" | cut -c1-300; rm -f "$log"; return 1
+    echo "image build failed; first errors:"; grep -n -m 15 -E "ERROR|rror|unhandled|debugger" "$log" | cut -c1-300
+    echo "last lines:"; tail -15 "$log" | cut -c1-300
+    rm -f "$log"; unstage_local_sources; return 1
   fi
   rm -f "$log"
 
   local dns=(); [ "$eng" = container ] && dns=(--dns 1.1.1.1)
+
+  echo "-- the image has the boot files its entrypoint reads"
+  local need needv have havev f
+  need=$(grep -ohE '(boot/|dirname[^)]*\)/)[a-z-]+\.sh' "$KILN/boot/entrypoint.sh" | sed -E 's#.*/##' | sort -u | tr '\n' ' ')
+  needv=$(grep -ohE 'vessel/src/[a-z-]+\.lisp' "$KILN/boot/entrypoint.sh" | sed -E 's#.*/##' | sort -u | tr '\n' ' ')
+  have=$("$eng" run --rm "${dns[@]}" --entrypoint /bin/sh "$CI_IMAGE" -c 'ls /kiln/boot/' | tr '\n' ' ')
+  havev=$("$eng" run --rm "${dns[@]}" --entrypoint /bin/sh "$CI_IMAGE" -c 'ls /opt/modus-lisp/vessel/src/' | tr '\n' ' ')
+  for f in $need;  do case " $have "  in *" $f "*) ;; *) echo "::error::boot/$f is read at runtime and is not in the image"; fail=1 ;; esac; done
+  for f in $needv; do case " $havev " in *" $f "*) ;; *) echo "::error::vessel/src/$f is read at runtime and is not in the image"; fail=1 ;; esac; done
+  [ "$fail" = 0 ] && echo "every boot file the runtime reads is present"
+
   echo "-- glass RFB self-test"
-  "$eng" run --rm "${dns[@]}" modus-lisp/kiln test || return 1
+  "$eng" run --rm "${dns[@]}" "$CI_IMAGE" test || fail=1
+
+  echo "-- the desktop starts and serves RFB (published on $CI_RFB_PORT)"
+  "$eng" stop kiln-ci >/dev/null 2>&1; "$eng" rm kiln-ci >/dev/null 2>&1
+  local ok=""
+  if "$eng" run -d --name kiln-ci "${dns[@]}" -p "$CI_RFB_PORT:5901" -e GLASS_BIND=0.0.0.0 "$CI_IMAGE" desktop >/dev/null; then
+    # THE BANNER, not a connect: a port proxy accepts before anything listens behind it.
+    for _ in $(seq 1 60); do
+      [ "$(nc -w 3 127.0.0.1 "$CI_RFB_PORT" </dev/null 2>/dev/null | head -c 3)" = RFB ] && { ok=1; break; }
+      sleep 1
+    done
+    "$eng" logs kiln-ci 2>&1 | grep -vE '^;' | tail -8
+  fi
+  "$eng" stop kiln-ci >/dev/null 2>&1; "$eng" rm kiln-ci >/dev/null 2>&1
+  if [ -n "$ok" ]; then echo "RFB banner read from $CI_RFB_PORT"; else echo "::error::no RFB banner on $CI_RFB_PORT"; fail=1; fi
 
   echo "-- every repo in the image is pinned to repos.lock"
-  "$eng" run --rm "${dns[@]}" modus-lisp/kiln sh -c '
+  "$eng" run --rm "${dns[@]}" "$CI_IMAGE" sh -c '
     fail=0
     while read -r name branch commit; do
       case "$name" in \#*|"") continue ;; esac
@@ -162,7 +224,10 @@ image_build() {
       [ "$have" = "$commit" ] || { echo "MISMATCH $name: want $commit, have ${have:-nothing}"; fail=1; }
     done < /kiln/repos.lock
     [ "$fail" = 0 ] && echo "all repos match repos.lock"
-    exit $fail' || return 1
+    exit $fail' || fail=1
+
+  unstage_local_sources
+  return "$fail"
 }
 
 # macos.yml, step for step: `kiln build' in this workspace, the glass gate it runs against the

@@ -159,6 +159,17 @@ COPY boot/seed.sh boot/
 # HTTPS_PROXY.  Six repos with no third-party dependencies at all.
 RUN --mount=type=secret,id=extra_ca,required=false sh boot/seed.sh
 
+# A LOCAL BUILD'S SOURCES, when there are any: bin/ci-local.sh, building the image
+# from a `ci-fresh --local' workspace, puts each repo's committed HEAD under
+# .ci-sources/ in the context and writes repos.lock to match, so commits that are
+# not pushed yet can be built.  clone-org then finds every repo already at its
+# locked commit and clones nothing.  Absent (CI, `kiln container'), this is a no-op.
+RUN --mount=type=bind,source=.,target=/ctx \
+    if [ -d /ctx/.ci-sources ]; then \
+      mkdir -p "$MODUS_ROOT" && cp -a /ctx/.ci-sources/. "$MODUS_ROOT"/ \
+      && echo "kiln: sources from the build context: $(ls /ctx/.ci-sources | wc -l) repos"; \
+    fi
+
 # And then Lisp takes over.  cairn clones all 38 repos — including a real
 # checkout of cairn itself, replacing the seed, which is deleted in this same
 # layer so it never reaches the image.

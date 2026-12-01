@@ -1077,7 +1077,7 @@ cmd_local() {
     fi
 
     # SSH IS A SERVER, and starting one should never be a side effect of starting a
-    # desktop — one.lisp said exactly that and this carries it.  KILN_SSHD_EMBEDDED
+    # desktop.  KILN_SSHD_EMBEDDED
     # stops sshd.lisp self-starting, and more to the point stops its "refusing to
     # start" path calling QUIT on the whole image over a missing key file.
     [[ -n $sshd ]] && {
@@ -1288,8 +1288,8 @@ exec_local() {
     # failed.
     local i
     for i in $(seq 1 60); do
-      # Either spelling: one.lisp (the container boot) says "@@ session", the boot file
-      # generated here says "kiln: session".  Matching only one meant a session that had
+      # Either spelling: the boot file generated here says "kiln: session"; "@@ session" was
+      # the container's, and an old boot file may still say it.  Matching only one meant a session that had
       # already named itself was reported as still starting.
       if grep -qE "^(@@|kiln:) session " "$log" 2>/dev/null; then
         grep -m1 -E "^(@@|kiln:) session " "$log" | sed 's/^@@ /kiln: /'

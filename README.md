@@ -94,7 +94,8 @@ To run the org's CI here: `bin/ci` runs every repo's `bin/test` and each of its
 commands' `--help`, as each repo's workflow does, then kiln's own checks; `bin/ci
 REPO...` runs just those. `bin/ci --fresh DIR` first makes DIR a fresh workspace from
 `repos.lock`'s pins (`--local`: from your unpushed commits), and `--full` adds
-macos.yml's fresh-Mac build and desktop. kiln's own tests are `bin/test`.
+the fresh-Mac build and a desktop over its control socket -- the one check CI does not run,
+since GitHub runs Linux only. kiln's own tests are `bin/test`.
 
 ## Commands
 

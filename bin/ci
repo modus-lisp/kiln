@@ -5,8 +5,9 @@
 ;;;; `bin/NAME --help' for each command.  So local CI is that, for every repo in the
 ;;;; workspace, a few at a time and each with a time limit, followed by the checks that
 ;;;; belong to kiln alone: repos.lock against the checkouts, seed.sh under dash, and with
-;;;; --full the fresh-Mac build and a desktop asked questions over its control socket
-;;;; (macos.yml).
+;;;; --full the fresh-Mac build and a desktop asked questions over its control socket.
+;;;; That last is the only place the fresh-Mac check runs: GitHub runs Linux only (macOS
+;;;; minutes cost ten times as much), so macos.yml was removed on 2026-12-01.
 ;;;;
 ;;;; This replaces ci-local.sh and ci-fresh.sh.  It drives other processes, so it needs a
 ;;;; Lisp that can start them -- through UIOP only, no SB-anything, so SBCL, CCL and ABCL
@@ -37,7 +38,7 @@ options:
   --local         with --fresh: every repo from this workspace's committed HEAD instead --
                   your unpushed commits, nobody's uncommitted edits; the pin check is skipped
   --full          also the fresh-Mac build, its glass gate, and a desktop started and asked
-                  questions over its control socket (macos.yml; minutes, and a window)
+                  questions over its control socket (the fresh-Mac check; minutes)
   --jobs N        repos tested at once (default 4)
   --timeout SECS  limit for each repo's tests (default 600)
   --list          print the repos that would run, and stop
@@ -222,7 +223,7 @@ Logs and a record of the run go to WORKSPACE/.ci-local/.
   (nth-value 1 (run (list (namestring (merge-pathnames "bin/kiln" *kiln*)) "eval" form) :directory *kiln*)))
 
 (defun check-mac-turnkey (root state)
-  "macos.yml, step for step: `kiln build' here, the glass gate against its core, then a
+  "The fresh-Mac check (macos.yml's steps, before CI went Linux-only): `kiln build' here, the glass gate against its core, then a
 desktop (`kiln local --view --control', as CI starts it) asked over its control socket for
 its name and menu, made to open Files, and stopped with SIGTERM.  On display 9 with its own
 KILN_ETC/KILN_STATE, so it never meets a desktop you are running."

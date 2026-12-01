@@ -2,7 +2,7 @@
 # run-tests.sh — the decisions kiln makes BEFORE anything starts: which config it read,
 # which ports it derived, which flags it believed, what it clones.  None of them need a
 # display or a network, and all of them have shipped broken at least once.  The
-# end-to-end proof is .github/workflows/macos.yml (bin/ci --full runs it here).
+# end-to-end proof is the fresh-Mac check, `bin/ci --full` (CI runs Linux only).
 #
 #   t/run-tests.sh
 set -uo pipefail

@@ -21,6 +21,9 @@ jobs:
   fast:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The Lisp every step and every bin/ command runs on.
+    env:
+      LISP: sbcl
     steps:
       - uses: actions/checkout@v4
 
@@ -30,7 +33,12 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq sbcl
 
       - name: Unit tests
-        run: t/run-tests.sh
+        run: bin/test
+
+      # The commands a person types, started the way they start them.  (bin/kiln is still
+      # bash; its --help is checked when it moves to Lisp.)
+      - name: Commands
+        run: bin/ci --help
 
       # seed.sh is run as sh by `kiln build', and on Debian that is dash, where a bashism is a
       # runtime failure.  run-tests.sh checks it parses as sh; this checks it under dash itself.

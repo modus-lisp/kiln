@@ -90,9 +90,11 @@ branch with no upstream. It never resets, stashes, switches a branch or
 deletes. The repo list is the org's, from GitHub's API (`GITHUB_TOKEN` is sent
 if set); `--ssh` clones over SSH, `--jobs=N` sets the parallelism (8).
 
-To run the org's CI here: `bin/ci-fresh.sh DIR` makes a fresh workspace (from
-`repos.lock`'s pins, or with `--local` from your unpushed commits), and
-`DIR/kiln/bin/ci-local.sh` runs the gates in it (`--full` adds macos.yml's).
+To run the org's CI here: `bin/ci` runs every repo's `bin/test` and each of its
+commands' `--help`, as each repo's workflow does, then kiln's own checks; `bin/ci
+REPO...` runs just those. `bin/ci --fresh DIR` first makes DIR a fresh workspace from
+`repos.lock`'s pins (`--local`: from your unpushed commits), and `--full` adds
+macos.yml's fresh-Mac build and desktop. kiln's own tests are `bin/test`.
 
 ## Commands
 

@@ -1,0 +1,54 @@
+":" ; exec "${LISP:-sbcl}" --script "$0" "$@"
+;;;; bin/test — kiln's tests: what kiln decides before anything starts (config, ports, flags,
+;;;; what it clones), and bin/ci's own arguments.  Seconds, no display, no network.
+;;;; `bin/test --help'.
+;;;;
+;;;; TRANSITIONAL: kiln itself is still bash (bin/kiln), so its decisions are tested by the
+;;;; shell suite in t/, which this runs.  The suite moves into Lisp with the command.
+
+(require :asdf)
+
+(defun usage (s)
+  (format s "usage: bin/test
+
+Run kiln's offline tests: t/run-tests.sh (kiln's config, ports, flags and sync, still
+in shell while bin/kiln is), then bin/ci's --help and its refusal of a bad option.
+Exits 0 only if all pass.
+
+environment:
+  LISP   the Lisp to run on (default: sbcl)
+"))
+
+(when (intersection (uiop:command-line-arguments) '("-h" "--help") :test #'string=)
+  (usage *standard-output*) (uiop:quit 0))
+(when (uiop:command-line-arguments)
+  (format *error-output* "test: no arguments expected, got ~{~a~^ ~}~%~%" (uiop:command-line-arguments))
+  (usage *error-output*) (uiop:quit 2))
+
+(let* ((kiln (uiop:pathname-parent-directory-pathname (uiop:pathname-directory-pathname *load-truename*)))
+       (lisp (or (uiop:getenv "LISP") "sbcl"))
+       (ci (namestring (merge-pathnames "bin/ci" kiln)))
+       (fails 0))
+  (flet ((check (name ok) (format t "  ~:[FAIL~;ok  ~] ~a~%" ok name) (finish-output) (unless ok (incf fails)))
+         (run (cmd) (multiple-value-bind (out err code)
+                        (uiop:run-program cmd :directory kiln :output :string :error-output :string
+                                              :ignore-error-status t)
+                      (values code out err))))
+    (format t "~&== t/run-tests.sh~%") (finish-output)
+    (check "t/run-tests.sh"
+           (zerop (nth-value 2 (uiop:run-program (list "bash" (namestring (merge-pathnames "t/run-tests.sh" kiln)))
+                                                 :directory kiln :output t :error-output t
+                                                 :ignore-error-status t))))
+    (format t "~&== bin/ci~%")
+    (multiple-value-bind (code out) (run (list lisp "--script" ci "--help"))
+      (check "bin/ci --help: usage on stdout, exit 0" (and (eql code 0) (search "usage: kiln/bin/ci" out))))
+    (multiple-value-bind (code out err) (run (list lisp "--script" ci "--no-such-option"))
+      (check "bin/ci --no-such-option: usage on stderr, exit 2"
+             (and (eql code 2) (string= out "") (search "usage: kiln/bin/ci" err))))
+    (multiple-value-bind (code out err) (run (list lisp "--script" ci "--local"))
+      (declare (ignore out))
+      (check "bin/ci --local without --fresh: exit 2" (and (eql code 2) (search "--fresh" err))))
+    (multiple-value-bind (code out) (run (list lisp "--script" ci "--list" "kiln"))
+      (check "bin/ci --list kiln: finds kiln's bin/test" (and (eql code 0) (search "kiln" out)))))
+  (format t "~&kiln: ~:[~d failure(s)~;every test passed~]~%" (zerop fails) fails)
+  (uiop:quit (if (zerop fails) 0 1)))

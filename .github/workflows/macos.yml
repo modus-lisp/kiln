@@ -38,6 +38,8 @@ jobs:
       KILN_ETC:   ${{ github.workspace }}/dot-kiln
       KILN_STATE: ${{ github.workspace }}/dot-kiln
       SDL_VIDEODRIVER: dummy
+      # The Lisp every step runs on (brew installs it as sbcl).
+      LISP: sbcl
     steps:
       - uses: actions/checkout@v4
         with: { path: modus-lisp/kiln }
@@ -45,7 +47,7 @@ jobs:
       - name: What a fresh Mac needs
         run: |
           brew install sbcl sdl2
-          sbcl --version
+          $LISP --version
           # THE LIBRARY, NOT THE HEADERS.  glass-sdl dlopens libSDL2 by name at runtime;
           # nothing here compiles against it, so this is a check that the dylib exists
           # rather than that a toolchain can find it.
@@ -54,7 +56,7 @@ jobs:
       - name: Quicklisp
         run: |
           curl -fsSL -o /tmp/quicklisp.lisp https://beta.quicklisp.org/quicklisp.lisp
-          sbcl --non-interactive --load /tmp/quicklisp.lisp \
+          $LISP --non-interactive --load /tmp/quicklisp.lisp \
                --eval '(quicklisp-quickstart:install)' >/dev/null
           test -f "$HOME/quicklisp/setup.lisp"
 
@@ -86,7 +88,7 @@ jobs:
           # Idempotent because the reason to run it twice is that something went wrong in one
           # half.  A second run that re-cloned 38 repos, or spent a minute re-dumping a core
           # that is already correct, would make the retry the expensive thing.
-          KILN_CORE_FILE="$KILN_ETC/modus.core.sbcl-$(sbcl --version | awk '{print $2}')"
+          KILN_CORE_FILE="$KILN_ETC/modus.core.sbcl-$($LISP --version | awk '{print $2}')"
           before=$(stat -f %m "$KILN_CORE_FILE")
           out=$(./bin/kiln build "$MODUS_ROOT" 2>&1); echo "$out"
           case "$out" in *"already here"*) ;; *) echo "::error::second run re-cloned"; exit 1 ;; esac
@@ -99,14 +101,14 @@ jobs:
           # Run them against the CORE rather than from source: it is what a desktop runs,
           # and a gate that only passes against a fresh compile does not say much about it.
           fail=0
-          KILN_CORE_FILE="$KILN_ETC/modus.core.sbcl-$(sbcl --version | awk '{print $2}')"
+          KILN_CORE_FILE="$KILN_ETC/modus.core.sbcl-$($LISP --version | awk '{print $2}')"
           # The other five this ran (density, chrome-scale, menu-gesture, focus-history,
           # content-scale) drove the McCLIM desktop; glass removed them with it, and they live
           # in glass-mcclim now.
           for g in glass/inspect/mic-gate.lisp; do
             [ -f "$g" ] || { echo "::error::$g is missing"; fail=1; continue; }
             echo "== $g"
-            sbcl --core "$KILN_CORE_FILE" --dynamic-space-size 4096 \
+            $LISP --core "$KILN_CORE_FILE" --dynamic-space-size 4096 \
                  --noinform --disable-debugger --load "$g" \
               || { echo "::error::$g failed"; fail=1; }
           done

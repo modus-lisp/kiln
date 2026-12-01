@@ -9,11 +9,11 @@
 ;;;; (macos.yml).
 ;;;;
 ;;;; This replaces ci-local.sh and ci-fresh.sh.  It drives other processes, so it needs a
-;;;; Lisp that can start them (SBCL); a Lisp machine runs each repo's tests in the image
-;;;; instead, through asdf:test-system.
+;;;; Lisp that can start them -- through UIOP only, no SB-anything, so SBCL, CCL and ABCL
+;;;; all can; a Lisp machine runs each repo's tests in the image instead, through
+;;;; asdf:test-system.  Parallel work is parallel PROCESSES, never threads.
 
 (require :asdf)
-(require :sb-posix)
 
 (defpackage #:kiln.ci (:use #:cl))
 (in-package #:kiln.ci)
@@ -110,21 +110,28 @@ Logs and a record of the run go to WORKSPACE/.ci-local/.
                              unless (string= name "kiln")
                                collect (if local (list name :local) (list name sha)))
                        (list (list "cl-marmot" :local) (list "kiln" :local))))
-         (fails 0) (lock (sb-thread:make-mutex)))
+         (fails 0))
     (say "ci: cloning ~d repos into ~a (~:[repos.lock pins~;local commits~])" (length jobs) target local)
-    ;; eight at a time: each clone is network- or disk-bound
-    (loop for batch on jobs by (lambda (l) (nthcdr 8 l))
-          do (mapc #'sb-thread:join-thread
-                   (loop for (name how) in (subseq batch 0 (min 8 (length batch)))
-                         collect (let ((name name) (how how))
-                                   (sb-thread:make-thread
-                                    (lambda ()
-                                      (let ((ok (if (eq how :local) (clone-local name from target)
-                                                    (clone-pinned name how target))))
-                                        (sb-thread:with-mutex (lock)
-                                          (unless ok (incf fails))
-                                          (say "  ~:[FAIL~;ok  ~] ~a" ok name)))))))))
-    (when local (with-open-file (s (merge-pathnames ".ci-fresh-local" target) :direction :output :if-exists :supersede)))
+    ;; eight at a time, each in its own process (bin/ci --clone-one): a clone is network- or
+    ;; disk-bound, and processes keep this portable where threads would not be
+    (let ((queue jobs) (running '()))
+      (loop while (or queue running)
+            do (loop while (and queue (< (length running) 8))
+                     do (destructuring-bind (name how) (pop queue)
+                          (push (cons name (uiop:launch-program
+                                            (list *lisp* "--script" (namestring (merge-pathnames "bin/ci" *kiln*))
+                                                  "--clone-one" name (if (eq how :local) "local" how)
+                                                  (namestring from) (namestring target))
+                                            :output nil :error-output nil))
+                                running)))
+               (sleep 0.2)
+               (dolist (r running)
+                 (unless (uiop:process-alive-p (cdr r))
+                   (let ((ok (zerop (uiop:wait-process (cdr r)))))
+                     (unless ok (incf fails))
+                     (say "  ~:[FAIL~;ok  ~] ~a" ok (car r))
+                     (setf running (remove r running)))))))
+    (when local (with-open-file (s (merge-pathnames ".ci-fresh-local" target) :direction :output :if-exists :supersede) (declare (ignore s))))
     (zerop fails)))
 
 ;;; ------------------------------------------------------------------ a repo's CI
@@ -225,7 +232,7 @@ KILN_ETC/KILN_STATE, so it never meets a desktop you are running."
                 ("KILN_ETC" . ,etc) ("KILN_STATE" . ,etc)
                 ("SDL_VIDEODRIVER" . "dummy") ("GLASS_DISPLAY" . "9")))
          (ok t))
-    (loop for (k . v) in env do (sb-posix:setenv k v 1))
+    (loop for (k . v) in env do (setf (uiop:getenv k) v))
     (unless (zerop (run (list (namestring (merge-pathnames "bin/kiln" *kiln*)) "build" (namestring root))
                         :directory *kiln* :output *standard-output*))
       (return-from check-mac-turnkey nil))
@@ -289,6 +296,11 @@ KILN_ETC/KILN_STATE, so it never meets a desktop you are running."
                                           (usage *error-output*) (uiop:quit 2)))))
                  (cond ((member a '("-h" "--help") :test #'string=) (usage *standard-output*) (uiop:quit 0))
                        ((string= a "--one-repo") (one-repo (value)))
+                       ((string= a "--clone-one")   ; NAME (SHA | local) FROM TARGET: one clone, in a child
+                        (let* ((name (value)) (how (value)) (from (dir (value))) (target (dir (value))))
+                          (uiop:quit (if (if (string= how "local") (clone-local name from target)
+                                             (clone-pinned name how target))
+                                         0 1))))
                        ((string= a "--fresh") (setf (getf opts :fresh) (value)))
                        ((string= a "--local") (setf (getf opts :local) t))
                        ((string= a "--full") (setf (getf opts :full) t))

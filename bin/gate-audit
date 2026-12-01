@@ -90,7 +90,7 @@ def closure(repo, known):
             if d not in seen:
                 seen.add(d)
                 stack.append(d)
-    return sorted(seen), sorted(third)
+    return sorted(seen - {repo}), sorted(third)
 
 
 def entry_point(repo):
@@ -141,7 +141,7 @@ def run_isolated(repo, sibs, kind, detail, keep_home=False):
     home = os.path.join(work, "home")
     try:
         os.mkdir(home)
-        for r in [repo] + list(sibs):
+        for r in [repo] + [s for s in sibs if s != repo]:
             src, dst = os.path.join(ROOT, r), os.path.join(work, r)
             if os.path.isdir(src):
                 shutil.copytree(src, dst, symlinks=True,

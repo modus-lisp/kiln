@@ -67,11 +67,11 @@ cmd=${1:-desktop}
 
 case "$cmd" in
   desktop)
-    # glass's own serve-desktop.lisp is the entry point, deliberately: kiln does
-    # not reimplement what a desktop is, and this file stays correct as glass
-    # changes.  Its quickload calls find everything already in the core.
+    # vessel's serve-desktop.lisp is the entry point: glass's window manager
+    # (glass/wm), with the display-numbered ports, socket and control wire kiln
+    # expects.  Its load-system calls find everything already in the core.
     echo "kiln: glass desktop :$DISPLAY_N — VNC on $((5900 + DISPLAY_N)), audio $((5910 + DISPLAY_N)), control $((4008 + DISPLAY_N))"
-    lisp --load "$ROOT/glass/backend/inspect/serve-desktop.lisp" "$@"
+    lisp --load "$ROOT/vessel/src/serve-desktop.lisp" "$@"
     ;;
 
   sshd)

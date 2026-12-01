@@ -1704,7 +1704,7 @@ if [ ! -f "$CORE" ]; then
 fi
 
 echo "kiln: desktop :$DISPLAY_N  ->  vnc://127.0.0.1:$((5900 + DISPLAY_N))" >&2
-exec "$SBCL" --core "$CORE" --control-stack-size 256 --dynamic-space-size "${KILN_HEAP:-4096}"      --load "$ROOT/glass/backend/inspect/serve-desktop.lisp"
+exec "$SBCL" --core "$CORE" --control-stack-size 256 --dynamic-space-size "${KILN_HEAP:-4096}"      --load "$ROOT/vessel/src/serve-desktop.lisp"
 LAUNCH
   chmod +x "$out/kiln-run"
 

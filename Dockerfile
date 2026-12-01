@@ -9,8 +9,8 @@
 #   docker build -t modus-lisp/kiln .
 #   container build -t modus-lisp/kiln .        # Apple container, same file
 #
-# Layer order is chosen so the slow, rarely-invalidated work (apt, Quicklisp,
-# McCLIM) sits below repos.lock, and bumping a pin only re-runs the clone and
+# Layer order is chosen so the slow, rarely-invalidated work (apt, Quicklisp)
+# sits below repos.lock, and bumping a pin only re-runs the clone and
 # the final core dump.
 
 # ---- stage 1: a newer SBCL than Debian ships ------------------------------
@@ -109,7 +109,8 @@ RUN mkdir -p /etc/common-lisp/source-registry.conf.d \
       '(:tree "/opt/modus-lisp/")' \
       > /etc/common-lisp/source-registry.conf.d/50-modus-lisp.conf
 
-# Quicklisp, and the third-party half of the desktop (McCLIM and friends).
+# Quicklisp, and the few third-party systems the core takes from it (chipz here;
+# build.lisp quickloads the rest).  No McCLIM: the desktop is glass/wm.
 # Above repos.lock on purpose: this is the slowest layer in the build and it has
 # nothing to do with which commit any modus-lisp repo is pinned to.
 RUN --mount=type=secret,id=extra_ca,required=false \
@@ -131,7 +132,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
  && export CURL_CA_BUNDLE="$(kiln_ca)" \
  && sbcl --dynamic-space-size 4096 --non-interactive --disable-debugger \
          --load /opt/quicklisp/setup.lisp \
-         --eval '(handler-bind ((warning (function muffle-warning))) (ql:quickload (list :mcclim :mcclim-render :clim-examples :clim-listener :chipz)))' \
+         --eval '(handler-bind ((warning (function muffle-warning))) (ql:quickload (list :chipz)))' \
  && rm -f /tmp/kiln-ca.pem
 
 # Make Quicklisp present for a bare `sbcl`, not just for scripts that load
@@ -140,7 +141,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 # to find chipz — the independent inflate oracle its RFB self-test checks the
 # ZRLE stream against.  Without this it cannot.
 #
-# Deliberately below the McCLIM layer so adding it does not recompile McCLIM,
+# Deliberately below the Quicklisp layer so adding it does not refetch anything,
 # and harmless to the boot scripts: `sbcl --script` ignores the init file.
 RUN printf '%s\n' \
       '(let ((ql #p"/opt/quicklisp/setup.lisp"))' \
@@ -188,8 +189,8 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 # rather than a build.  It is a static binary with no runtime dependency on
 # SBCL — SBCL only cross-builds it, here, once.
 #
-# It does NOT run the desktop and is not meant to: the desktop is mcclim-glass,
-# and modus has no McCLIM.  What it CAN do, as of this build, is run glass's RFB
+# It does NOT run this image's desktop, which runs from the SBCL core.  What it
+# CAN do, as of this build, is run glass's RFB
 # SERVER — modus grew native threads and sb-bsd-sockets, so the :glass system
 # loads and `kiln modus-rfb PORT' serves a framebuffer to a real VNC client with
 # glass's per-client reader and sender threads on modus's threads.

@@ -1,15 +1,13 @@
 ;;;; build.lisp — load the desktop's whole world and dump it as an SBCL core.
 ;;;;
-;;;; The expensive part of starting a glass desktop is compiling McCLIM and the
-;;;; modus-lisp systems under it.  Doing that once at image-build time and
-;;;; saving the result means `kiln run` starts in about a second instead of a
-;;;; minute.
+;;;; The expensive part of starting a glass desktop is compiling the modus-lisp
+;;;; systems under it.  Doing that once at image-build time and saving the result
+;;;; means `kiln run` starts in about a second instead of a minute.
 ;;;;
 ;;;; Deliberately NOT baked in: the desktop's own startup logic.  The core holds
-;;;; only *loaded systems*; the entry point stays glass's own
-;;;; backend/inspect/serve-desktop.lisp, whose quickload calls then find
-;;;; everything already present and return immediately.  glass stays the single
-;;;; source of truth for what a desktop is, and kiln does not fork it.
+;;;; only *loaded systems*; the entry point stays vessel's src/serve-desktop.lisp
+;;;; (glass's window manager, glass/wm), whose load-system calls then find
+;;;; everything already present and return immediately.
 ;;;;
 ;;;;   sbcl --dynamic-space-size 4096 --script boot/build.lisp
 
@@ -39,7 +37,7 @@
   (unless setup
     (format *error-output* "~&kiln/build: no Quicklisp found (tried KILN_QUICKLISP, ~
                             /opt/quicklisp, ~~/quicklisp).~%~
-                            kiln/build: the desktop needs McCLIM, which comes from there.~%")
+                            kiln/build: the core's third-party systems (chipz, jzon, ...) come from there.~%")
     (sb-ext:quit :unix-status 1))
   (load setup))
 
@@ -80,10 +78,12 @@
 ;;; build — an image that boots to a backtrace is worse than one that never got
 ;;; built.
 (defparameter *required*
-  '(;; third-party, from Quicklisp
-    :mcclim :mcclim-render :clim-examples :clim-listener :chipz
+  '(;; third-party, from Quicklisp: chipz is the independent inflate oracle glass's RFB
+    ;; self-test checks against.  No McCLIM: the desktop is glass's own window manager
+    ;; (glass/wm), and the McCLIM one lives in glass-mcclim for whoever still wants it.
+    :chipz
     ;; the display stack itself
-    :sb-concurrency :glass :glass/vncauth :glass/text :glass/term :pigment
+    :sb-concurrency :glass :glass/vncauth :glass/text :glass/term :pigment :glass/wm
     ;; the browser path: noVNC over a WebRTC data channel, served by hunchentoot
     :webrtc-data :hunchentoot
     ;; ...and the SAME path from away, over nostr signalling.  These are in the CORE
@@ -112,13 +112,13 @@
 ;;; desktop).  We try them, report honestly, and carry on.
 (defparameter *optional*
   '((:glass/audio-stream . "session audio")
+    (:glass/wm-sound     . "the window manager's sound (AUDIO-PORT)")
       (:glass/mic          . "microphone (in-image; the socket is glass/mic-stream)")
     (:glass/speech       . "voice (chord; needs GLASS_VOICE at runtime)")
     (:glass/hearing      . "ear (stave; needs GLASS_EARS at runtime)")
     (:glass/dictation    . "dictation (speech -> keystrokes)")
     (:loom/glass         . "web browser")
     (:warren             . "file browser")
-    (:spool/app          . "podcasts (spool)")
     (:warp-media/glass   . "media player: WebM and MP4, VP8 and H.264 Main profile")))
 
 (defvar *missing* '())
@@ -130,23 +130,17 @@
     (dolist (sys *required*)
       (ql:quickload sys))
 
-    ;; mcclim-glass.asd lives under glass/backend/ and is found by the tree scan
-    ;; in the source-registry config, so no load-asd dance is needed here.
-    (note "loading the McCLIM backend")
-    (asdf:load-system :mcclim-glass)
-
     (note "loading optional systems (~d)" (length *optional*))
     (loop for (sys . what) in *optional*
           do (handler-case (asdf:load-system sys)
                (error (e)
                  (push (list sys what (princ-to-string e)) *missing*))))
-    ;; The two model-backed WINDOWS.  These are separate systems from :glass/speech and
-    ;; :glass/hearing, which are the engines — loading the ear does not load the app that
-    ;; puts a Listen window on the menu, and the menu entry silently vanishes when its
-    ;; package is absent.  That is exactly how Listen went missing after Speak was added
-    ;; here and its sibling was not.
-    (dolist (sys '(:mcclim-glass/speak :mcclim-glass/listen :mcclim-glass/mixer
-               :mcclim-glass/music))
+    ;; The menu's WINDOWS.  These are separate systems from :glass/speech and :glass/hearing,
+    ;; which are the engines — loading the ear does not load the app that puts a Listen window
+    ;; on the menu, and the menu entry silently vanishes when its package is absent (glass.wm's
+    ;; *WM-OPTIONAL-APPS* offers what is loaded).  That is exactly how Listen went missing after
+    ;; Speak was added here and its sibling was not.
+    (dolist (sys '(:glass/voice-apps :glass/mixer-desk :glass/remote-webrtc :spool/desk))
       (handler-case (asdf:load-system sys)
         (error (e) (push (list sys "menu window" (princ-to-string e)) *missing*))))))
 

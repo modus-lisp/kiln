@@ -3,7 +3,8 @@
 # ci-local — run the org's CI gates on this machine, the way the workflows run them.
 #
 #   kiln/bin/ci-local.sh           fast gates: kiln tests, dash check, repos.lock,
-#                                  cl-marmot test suite (what tests.yml and gates.yml do)
+#                                  cl-marmot's suite (what tests.yml and gates.yml do), and
+#                                  operandi's t/run-tests.sh, which no workflow runs
 #   kiln/bin/ci-local.sh --full    also the fresh-Mac build, its gate and a desktop asked
 #                                  questions over its control socket (what macos.yml does)
 #   kiln/bin/ci-local.sh --only NAME   run one step (see the list below)
@@ -108,6 +109,14 @@ cl_marmot_gates() {
   ( cd "$dir" && test/fetch-vectors.sh && ./run-tests.sh )
 }
 
+# operandi has no workflow, so nothing ran its tests and nothing ran the launcher a person
+# types -- which is how a hang in seal's connect went unseen.  t/run-tests.sh runs them all,
+# each with a time limit, and builds its launcher test's core in a scratch directory.
+operandi_tests() {
+  [ -d "$ROOT/operandi" ] || { echo "operandi is not checked out under $ROOT"; return 1; }
+  ( cd "$ROOT/operandi" && bash t/run-tests.sh )
+}
+
 # ---------------------------------------------------------------- full gates
 
 # macos.yml, step for step: `kiln build' in this workspace, the glass gate it runs against the
@@ -181,6 +190,7 @@ else
   run repos-lock-pinned    repos_lock_pinned
 fi
 run cl-marmot-gates      cl_marmot_gates
+run operandi-tests       operandi_tests
 
 if [ "$FULL" = 1 ]; then
   run mac-turnkey        mac_turnkey

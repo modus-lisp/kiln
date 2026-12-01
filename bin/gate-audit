@@ -13,7 +13,11 @@ somewhere with no .sbclrc in it.  What survives that is what can be wired to CI.
 
   kiln/bin/gate-audit                 # audit everything
   kiln/bin/gate-audit weft loom       # or just these
-  kiln/bin/gate-audit --emit weft     # write .github/workflows/gates.yml for what passes
+  kiln/bin/gate-audit --emit weft     # (old repos only) write a gates.yml for what passes
+
+A repo with bin/test is run through it: `$LISP --script bin/test' in the scratch
+directory.  Its workflow follows .github/AGENTS.md §6 and is kept by hand -- copy
+cl-nostr's -- so --emit refuses to write one over it.  LISP picks the Lisp (sbcl).
 
 Reads no network.  Writes nothing unless --emit."""
 
@@ -22,6 +26,7 @@ import os, re, glob, shutil, subprocess, sys, tempfile, json
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(ROOT)          # the workspace, one above kiln/
 TIMEOUT = int(os.environ.get("GATE_AUDIT_TIMEOUT", "420"))
+LISP = os.environ.get("LISP") or "sbcl"
 
 
 def repos():
@@ -93,6 +98,8 @@ def entry_point(repo):
 
     Returns (kind, detail) or (None, why-not)."""
     p = lambda *a: os.path.join(ROOT, repo, *a)
+    if os.path.exists(p("bin", "test")):
+        return ("bin-test", "bin/test")
     if os.path.exists(p("inspect", "run-all.sh")):
         return ("suite", "inspect/run-all.sh")
     for asd in glob.glob(p("*.asd")):
@@ -147,22 +154,26 @@ def run_isolated(repo, sibs, kind, detail, keep_home=False):
             f'(:source-registry (:tree "{work}/") (:exclude "vendor") (:exclude "deps")'
             f' :ignore-inherited-configuration)')
 
-        if kind == "suite":
+        if kind == "bin-test":
+            # bin/test registers its own parent directory -- here, the scratch copy --
+            # and loads quicklisp only if HOME has one, which the empty HOME does not.
+            cmd = [LISP, "--script", "bin/test"]
+        elif kind == "suite":
             cmd = ["sh", "inspect/run-all.sh"]
             # run-all.sh sets its own registry; the copy is still what it points at.
             env.pop("CL_SOURCE_REGISTRY")
         elif kind == "test-op":
-            cmd = ["sbcl", "--dynamic-space-size", "3072", "--non-interactive",
+            cmd = [LISP, "--dynamic-space-size", "3072", "--non-interactive",
                    "--eval", "(require :asdf)",
                    "--eval", f'(asdf:test-system "{repo}")']
         elif kind == "load":
-            cmd = ["sbcl", "--dynamic-space-size", "3072", "--non-interactive",
+            cmd = [LISP, "--dynamic-space-size", "3072", "--non-interactive",
                    "--eval", "(require :asdf)", "--load", detail]
         elif kind == "discovered":
             # Try each candidate; the first that exits 0 is the one worth wiring.
             last = (1, "no candidate ran cleanly")
             for rel in detail.split(";"):
-                cmd = ["sbcl", "--dynamic-space-size", "3072", "--non-interactive",
+                cmd = [LISP, "--dynamic-space-size", "3072", "--non-interactive",
                        "--eval", "(require :asdf)", "--load", rel]
                 try:
                     q = subprocess.run(cmd, cwd=here, env=env, timeout=TIMEOUT,
@@ -180,7 +191,7 @@ def run_isolated(repo, sibs, kind, detail, keep_home=False):
             # while passing 21/0 the moment ASDF was supplied.  Gates get the same
             # invocation as everything else here.
             first = detail.split(",")[0].strip()
-            cmd = ["sbcl", "--dynamic-space-size", "3072", "--non-interactive",
+            cmd = [LISP, "--dynamic-space-size", "3072", "--non-interactive",
                    "--eval", "(require :asdf)",
                    "--load", os.path.join("inspect", first)]
         try:
@@ -270,6 +281,8 @@ QUICKLISP_STEP = '''
 
 
 def emit(repo, sibs, third, kind, detail, needs_ql=False):
+    if kind == "bin-test":
+        return "not written: a bin/test repo's gates.yml follows .github/AGENTS.md §6 (copy cl-nostr's)"
     path = os.path.join(ROOT, repo, ".github", "workflows", "gates.yml")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if kind == "suite":

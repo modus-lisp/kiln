@@ -84,16 +84,16 @@ status=$?
   && ok "a clone that fails is reported, exits non-zero, and leaves nothing behind" \
   || fail "hotel: exit $status: $out"
 
-# The guide: linked in at the root once .github has it, and a person's own file kept.
-mkdir -p "$WORK/gh"; g init -q --bare "$WORK/up/.github"
-g clone -q "$WORK/up/.github" "$WORK/gh/.github" 2>/dev/null
-echo guide > "$WORK/gh/.github/AGENTS.md"; g -C "$WORK/gh/.github" add AGENTS.md
-g -C "$WORK/gh/.github" commit -qm guide; g -C "$WORK/gh/.github" push -q origin main
-sed '/^hotel$/d' "$WORK/list" > "$WORK/list.new" && mv "$WORK/list.new" "$WORK/list"; printf '.github\n' >> "$WORK/list"
+# The guide: linked in at the root once modus has it, and a person's own file kept.
+mkdir -p "$WORK/gh"; g init -q --bare "$WORK/up/modus"
+g clone -q "$WORK/up/modus" "$WORK/gh/modus" 2>/dev/null
+mkdir -p "$WORK/gh/modus/org"; echo guide > "$WORK/gh/modus/org/AGENTS.md"; g -C "$WORK/gh/modus" add org/AGENTS.md
+g -C "$WORK/gh/modus" commit -qm guide; g -C "$WORK/gh/modus" push -q origin main
+sed '/^hotel$/d' "$WORK/list" > "$WORK/list.new" && mv "$WORK/list.new" "$WORK/list"; printf 'modus\n' >> "$WORK/list"
 echo mine > "$ws/CLAUDE.md"
 out=$(KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync "$ws" 2>&1)
-[ "$(readlink "$ws/AGENTS.md")" = .github/AGENTS.md ] && [ "$(cat "$ws/AGENTS.md")" = guide ] \
-  && printf '%s\n' "$out" | grep -q "linked *AGENTS.md -> .github/AGENTS.md" \
+[ "$(readlink "$ws/AGENTS.md")" = modus/org/AGENTS.md ] && [ "$(cat "$ws/AGENTS.md")" = guide ] \
+  && printf '%s\n' "$out" | grep -q "linked *AGENTS.md -> modus/org/AGENTS.md" \
   && ok "the guide is linked in at the root" || fail "AGENTS.md: $out"
 [ ! -L "$ws/CLAUDE.md" ] && [ "$(cat "$ws/CLAUDE.md")" = mine ] \
   && printf '%s\n' "$out" | grep -q "kept *CLAUDE.md is not a link" \
@@ -101,5 +101,11 @@ out=$(KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync 
 out=$(KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync "$ws" 2>&1)
 printf '%s\n' "$out" | grep -q "linked" && fail "second sync relinked: $out" \
   || ok "a second sync leaves the link as it is"
+# A link to where the guide used to be (.github, before 2026-12-01) is ours, and moves.
+rm "$ws/AGENTS.md"; ln -s .github/AGENTS.md "$ws/AGENTS.md"
+out=$(KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync "$ws" 2>&1)
+[ "$(readlink "$ws/AGENTS.md")" = modus/org/AGENTS.md ] \
+  && printf '%s\n' "$out" | grep -q "relinked *AGENTS.md -> modus/org/AGENTS.md" \
+  && ok "a link to the old .github guide is moved to modus/org" || fail "relink: $out"
 
 exit $rc

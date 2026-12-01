@@ -128,13 +128,17 @@ extra=$(cd "$DEST" && for d in */; do d=${d%/}; [ -d "$d/.git" ] || continue
 
 # ---- the workspace guide ----------------------------------------------------------------
 #
-# The org's .github repo carries AGENTS.md: what is shared between the repos (where each
-# algorithm lives, how to measure on both Lisps).  Linked in at the root under both names
-# agents look for.  A file already there that is not our link is the person's, and stays.
-guide=.github/AGENTS.md
+# modus carries the org's notes in org/, AGENTS.md among them: what is shared between the
+# repos (where each algorithm lives, how to measure on both Lisps, the shape every repo
+# shares).  Linked in at the root under both names agents look for.  A file already there
+# that is not our link is the person's, and stays.  A link to where the guide used to be
+# (the .github repo, until 2026-12-01) is ours, and moves.
+guide=modus/org/AGENTS.md
 if [ -f "$DEST/$guide" ]; then
   for f in AGENTS.md CLAUDE.md; do
     if [ -L "$DEST/$f" ] && [ "$(readlink "$DEST/$f")" = "$guide" ]; then :
+    elif [ -L "$DEST/$f" ] && [ "$(readlink "$DEST/$f")" = .github/AGENTS.md ]; then
+      ln -sfn "$guide" "$DEST/$f" && printf '  %-8s %s\n' "relinked" "$f -> $guide"
     elif [ -e "$DEST/$f" ] || [ -L "$DEST/$f" ]; then
       printf '  %-8s %s\n' "kept" "$f is not a link to $guide; left as it is"
     else

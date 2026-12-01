@@ -16,7 +16,7 @@ somewhere with no .sbclrc in it.  What survives that is what can be wired to CI.
   kiln/bin/gate-audit --emit weft     # (old repos only) write a gates.yml for what passes
 
 A repo with bin/test is run through it: `$LISP --script bin/test' in the scratch
-directory.  Its workflow follows .github/AGENTS.md §6 and is kept by hand -- copy
+directory.  Its workflow follows modus/org/AGENTS.md §6 and is kept by hand -- copy
 cl-nostr's -- so --emit refuses to write one over it.  LISP picks the Lisp (sbcl).
 
 Reads no network.  Writes nothing unless --emit."""
@@ -282,7 +282,7 @@ QUICKLISP_STEP = '''
 
 def emit(repo, sibs, third, kind, detail, needs_ql=False):
     if kind == "bin-test":
-        return "not written: a bin/test repo's gates.yml follows .github/AGENTS.md §6 (copy cl-nostr's)"
+        return "not written: a bin/test repo's gates.yml follows modus/org/AGENTS.md §6 (copy cl-nostr's)"
     path = os.path.join(ROOT, repo, ".github", "workflows", "gates.yml")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if kind == "suite":

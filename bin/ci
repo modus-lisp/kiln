@@ -1,7 +1,7 @@
 ":" ; exec "${LISP:-sbcl}" --script "$0" "$@"
 ;;;; bin/ci — the org's CI, on this machine.  `kiln/bin/ci --help'.
 ;;;;
-;;;; Every repo runs the same two things in CI (.github/AGENTS.md §6): `bin/test', and
+;;;; Every repo runs the same two things in CI (modus/org/AGENTS.md §6): `bin/test', and
 ;;;; `bin/NAME --help' for each command.  So local CI is that, for every repo in the
 ;;;; workspace, a few at a time and each with a time limit, followed by the checks that
 ;;;; belong to kiln alone: repos.lock against the checkouts, seed.sh under dash, and with

@@ -10,6 +10,9 @@ set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 KILN="$HERE/../bin/kiln"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/kiln-extra-ca-args.XXXXXX")
+# macOS's TMPDIR ends in a slash, which makes the path above "T//kiln-…"; kiln passes the
+# secret path on with one slash, so compare against the normalised path.
+WORK=$(cd "$WORK" && pwd -P)
 trap 'rm -rf "$WORK"' EXIT
 rc=0
 ok()   { printf '  ok   %s\n' "$1"; }

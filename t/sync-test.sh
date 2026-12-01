@@ -89,7 +89,7 @@ mkdir -p "$WORK/gh"; g init -q --bare "$WORK/up/.github"
 g clone -q "$WORK/up/.github" "$WORK/gh/.github" 2>/dev/null
 echo guide > "$WORK/gh/.github/AGENTS.md"; g -C "$WORK/gh/.github" add AGENTS.md
 g -C "$WORK/gh/.github" commit -qm guide; g -C "$WORK/gh/.github" push -q origin main
-sed -i '/^hotel$/d' "$WORK/list"; printf '.github\n' >> "$WORK/list"
+sed '/^hotel$/d' "$WORK/list" > "$WORK/list.new" && mv "$WORK/list.new" "$WORK/list"; printf '.github\n' >> "$WORK/list"
 echo mine > "$ws/CLAUDE.md"
 out=$(KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync "$ws" 2>&1)
 [ "$(readlink "$ws/AGENTS.md")" = .github/AGENTS.md ] && [ "$(cat "$ws/AGENTS.md")" = guide ] \

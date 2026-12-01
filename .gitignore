@@ -1,4 +1,3 @@
 *.fasl
 *.core
 .kiln-win/
-.ci-sources/

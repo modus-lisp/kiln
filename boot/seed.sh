@@ -29,35 +29,14 @@ SEED="cairn seal conch cram natrium cl-transport"
 
 mkdir -p "$DEST"
 
-# WHEN THE FETCH FAILS, SAY WHAT IT USUALLY MEANS.
-#
-# This is the first step that needs the network, so a container with no route out
-# fails HERE — twelve steps into a build, as `curl: (6) Could not resolve host'.
-# That message sends people after DNS, and DNS is usually not the problem: on
-# Apple's container the guests lose outbound networking altogether (they cannot
-# reach a nameserver's IP either), and the fix is to restart the container
-# SERVICE.  Restarting the builder is the near-miss that looks right and is not:
-# /etc/resolv.conf inside the build really does change and every hostname still
-# fails, after about twenty seconds each — and a slow failure is the tell, because
-# a bad resolver fails fast while an unreachable network waits.
-#
-# ON THE FAILURE PATH AND NOT BEFORE IT.  A preflight would put a network
-# round-trip in front of every cold build to explain a failure that happens
-# rarely, and it cannot see more than the real fetch already sees.  This costs
-# nothing when the network is fine, which is nearly always.
+# WHEN THE FETCH FAILS, SAY WHAT IT USUALLY MEANS.  This is the first step of `kiln build'
+# that needs the network, so no route out fails HERE, as `curl: (6) Could not resolve host'
+# -- which sends people after DNS when the network is often simply not there.  One probe,
+# on the failure path only, tells the two apart.
 net_help() {
-  echo "seed: this container cannot reach the network." >&2
-  echo "seed:" >&2
-  echo "seed:   Check whether it is routing at all before blaming DNS:" >&2
-  echo "seed:       container run --rm debian:trixie-slim \\" >&2
-  echo "seed:           sh -c '>/dev/tcp/1.1.1.1/443 && echo up'" >&2
-  echo "seed:" >&2
-  echo "seed:   If that fails too, the container service has lost its NAT." >&2
-  echo "seed:   Restarting the SERVICE fixes it (restarting the builder does not):" >&2
-  echo "seed:       container system stop && container system start" >&2
-  echo "seed:" >&2
-  echo "seed:   If routing works and only names fail, it is DNS after all:" >&2
-  echo "seed:       KILN_DNS=1.1.1.1 bin/kiln container" >&2
+  echo "seed: this machine cannot reach GitHub." >&2
+  echo "seed:   Behind a proxy?  HTTPS_PROXY=http://host:port bin/kiln build" >&2
+  echo "seed:   On a network that intercepts TLS?  The CA in a PEM: KILN_EXTRA_CA=/path/ca.pem" >&2
 }
 
 for repo in $SEED; do
@@ -82,7 +61,7 @@ for repo in $SEED; do
     fi
     exit 1
   fi
-  # --no-same-owner: the tarball's uid/gid are meaningless in the image.
+  # --no-same-owner: the tarball's uid/gid are meaningless here.
   tar -xzf "$tmp" -C "$DEST" --no-same-owner
   rm -f "$tmp"
   # codeload names the directory <repo>-<commit>; ASDF wants it at <repo>.

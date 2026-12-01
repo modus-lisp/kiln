@@ -2,7 +2,7 @@
 ;;;;
 ;;;; The expensive part of starting a glass desktop is compiling the modus-lisp
 ;;;; systems under it.  Doing that once at image-build time and saving the result
-;;;; means `kiln run` starts in about a second instead of a minute.
+;;;; means a desktop starts in about a second instead of a minute.
 ;;;;
 ;;;; Deliberately NOT baked in: the desktop's own startup logic.  The core holds
 ;;;; only *loaded systems*; the entry point stays vessel's src/serve-desktop.lisp

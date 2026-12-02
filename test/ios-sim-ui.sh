@@ -136,8 +136,12 @@ screen_width() {
 
 # The X that closes the system's out-of-process pickers (photos, files): a sheet's top left on a phone, the full
 # screen's on an iPad.  "X Y", in points.
-picker_close() {
+picker_close() {  # an out-of-process picker's X (the photo picker's; an iPad's document picker's), top left
   if [ "$(screen_width)" -gt 600 ]; then echo "31 63"; else echo "38 100"; fi
+}
+
+document_close() {  # iOS 27's phone document picker, out of process too: its X is top right
+  echo "$(( $(screen_width) - 94 )) 100"
 }
 
 swipe_points() {  # swipe_points X1 Y1 X2 Y2: a drag, in points (a slider moves by dragging)
@@ -357,6 +361,14 @@ suite_storybook() {
     c=$(picker_close); axe touch -x "${c% *}" -y "${c#* }" --down --up --delay 0.3 --udid "$UDID" >/dev/null
   else
     axe touch -x "${p% *}" -y "${p#* }" --down --up --delay 0.3 --udid "$UDID" >/dev/null
+    sleep 1
+    # iOS 27's phone picker is out of process too (the tree's "Cancel" a stub that does nothing): its X, top right;
+    # the stub comes and goes while the picker settles, so look again after each try
+    for i in 1 2 3; do
+      sleep 1
+      [ -n "$(center_of "Cancel")" ] || break
+      c=$(document_close); axe touch -x "${c% *}" -y "${c#* }" --down --up --delay 0.3 --udid "$UDID" >/dev/null
+    done
   fi
   sleep 1
   expect "open files" 3                         # its Cancel closes it
@@ -412,7 +424,9 @@ suite_storybook() {
   if on_screen "heard: the quick brown fox jumps over the lazy dog"; then ok "heard: the sentence it said"
   elif on_screen "heard: no recognizer here"; then ok "heard: no recognizer in this Simulator (as expected)"
   else fail "heard: neither the sentence nor 'no recognizer'"; fi
-  tap "next";      expect "A plain label." 3     # round to the first page (the GPU view goes; its frame hook too)
+  # round to the first page (the GPU view went; its frame hook too), past any pages after this one
+  for i in 1 2 3 4; do tap "next"; sleep 1; if on_screen "A plain label."; then break; fi; done
+  expect "A plain label." 3
   tap "close";     expect_not "storybook"
 }
 

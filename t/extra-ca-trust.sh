@@ -51,9 +51,10 @@ got=$(grep -c 'BEGIN CERTIFICATE' "$bundle")
 rm -f /tmp/kiln-ca.pem
 
 group "clone-org.lisp: what the clones trust, and what it reports"
-# A seed of the five repos cairn needs, from the working copies beside this one.
+# A seed of the repos cairn needs, from the working copies beside this one -- boot/seed.sh's
+# $SEED: seal loads cl-transport/sockets now, so cl-transport is one of them.
 mkdir -p "$WORK/seed"
-for r in cairn seal conch cram natrium; do
+for r in cairn seal conch cram natrium cl-transport; do
   [ -d "$ROOT/../$r" ] || skip "no working copy of $r beside kiln"
   cp -r "$ROOT/../$r" "$WORK/seed/$r"
 done

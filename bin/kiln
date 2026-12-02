@@ -1580,6 +1580,10 @@ USAGE
   local out=$KILN_STATE/ios bundle_id=${MODUS_IOS_BUNDLE_ID:-org.modus-lisp.modus} app_name=modus entry='(kiln-ios-main)'
   # ANOTHER APP on the same runtime and layout: its own world, entry point, bundle id and name, built beside
   local app_world="" rotates=0 icon="" icon_dark="" watch_world="" watch_entry=""
+  # THE DESK'S LINKS AND FILES, as the Mac's: modus://... opens it, and Files' Open In and a share sheet's Copy To
+  # offer it audio, video, pictures and PDFs, which Media opens.  An app (NAME/kiln-app.sh) sets its own, or none.
+  local url_scheme=modus opens=public.audio,public.movie,public.image,com.adobe.pdf
+  [[ -n $app ]] && url_scheme="" opens=""
   case $app in
     "") ;;
     # hello, world in 3D (vessel's hello3d.lisp): the GPU, a game controller, sound in 3D, and two thumbs on the glass
@@ -1805,6 +1809,7 @@ USAGE
   ( cd "$modus" && MODUS_IN_PLACE=1 MODUS_CORE="$out/kiln.core" MODUS_IOS_BUNDLE_ID="$bundle_id" \
       MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
       MODUS_IOS_ICON="$icon" MODUS_IOS_ICON_DARK="$icon_dark" \
+      MODUS_IOS_URL_SCHEME="$url_scheme" MODUS_IOS_OPENS="$opens" \
       MODUS_IOS_FILES="$out/kiln.core $out/modus.args $out/media $out/fonts" \
       MODUS_IOS_WATCH_APP="$watch_app" \
       host/ios/build-ios.sh "$out/modus.elf" "$out/Modus-$kind.app" "$ios_kind" "$ident" "$profile" ) \

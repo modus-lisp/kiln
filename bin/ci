@@ -34,7 +34,8 @@ repos (and no kiln checks unless kiln is named).  Exits 0 only if nothing failed
 options:
   --fresh DIR     first make DIR (which must not exist) a new workspace and run there:
                   every repo in repos.lock at its pinned commit, from GitHub, and kiln and
-                  cl-marmot from this workspace's committed HEAD
+                  cl-marmot from this workspace's committed HEAD (from GitHub's default
+                  branch when there is no checkout of one beside this kiln)
   --local         with --fresh: every repo from this workspace's committed HEAD instead --
                   your unpushed commits, nobody's uncommitted edits; the pin check is skipped
   --full          also the fresh-Mac build, its glass gate, and a desktop started and asked
@@ -100,7 +101,14 @@ Logs and a record of the run go to WORKSPACE/.ci-local/.
          (zerop (run (list "git" "-C" d "checkout" "-q" "--detach" "FETCH_HEAD"))))))
 
 (defun clone-local (name from into)
-  (zerop (run (list "git" "clone" "-q" (namestring (sub from name)) (namestring (sub into name))))))
+  "NAME from the checkout beside this kiln; with none there -- this kiln is a worktree
+   outside the workspace -- from GitHub's default branch, rather than fail the run."
+  (let ((src (sub from name)))
+    (zerop (run (if (git-p src)
+                    (list "git" "clone" "-q" (namestring src) (namestring (sub into name)))
+                    (list "git" "clone" "-q" "--depth" "1"
+                          (format nil "https://github.com/~a/~a.git" *org* name)
+                          (namestring (sub into name))))))))
 
 (defun make-fresh (target local)
   "Make TARGET a new workspace.  Returns T if every clone worked."

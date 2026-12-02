@@ -69,6 +69,10 @@
 (load (concatenate 'string *kiln-vessel* "/ios-ssh.lisp"))
 (load (concatenate 'string *kiln-vessel* "/ios-objc.lisp"))
 (load (concatenate 'string *kiln-vessel* "/ios-swift.lisp"))
+;; C FROM LISP (modus's C-CALL): the frameworks called from Lisp -- Metal (gpu.lisp), VideoToolbox, MediaPlayer,
+;; GameController, UserNotifications, CoreLocation, CoreMotion, WatchConnectivity.  Before them all: it pushes
+;; :KILN-C, which their Apple sections are read under
+(load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 (load (concatenate 'string *kiln-vessel* "/gpu.lisp"))
 (load (concatenate 'string *kiln-vessel* "/speech.lisp"))
 ;; THE NATIVE KIT (screens, tables, forms; and Bluetooth), and the bitchat chat over it: the desk's "Bitchat"
@@ -110,9 +114,7 @@
   (error "kiln: operandi has an API key set while building the world; it would be saved into the app"))
 ;; the camera (modus's host/ios/swift/Camera.swift): the storybook's camera story names its package
 (load (concatenate 'string *kiln-vessel* "/camera.lisp"))
-;; Media's H.264 and HEVC in the platform's decoder: VideoToolbox called from Lisp (vessel's darwin-c.lisp, modus's
-;; C-CALL), reel where it is not
-(load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
+;; Media's H.264 and HEVC in the platform's decoder (VideoToolbox, called from Lisp), reel where it declines
 (load (concatenate 'string *kiln-vessel* "/native-video.lisp"))
 ;; ...scaled by the decoder to what Media's player holds (its frame pool's largest picture): a 1080p film is a 6 MB
 ;; picture in RGB, the decoding worker's heap is 16, and the window it plays in is 400 points wide

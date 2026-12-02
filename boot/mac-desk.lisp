@@ -76,6 +76,10 @@
 (load (concatenate 'string *kiln-modus* "/net/term.lisp"))
 (load (concatenate 'string *kiln-vessel* "/ios-objc.lisp"))
 (load (concatenate 'string *kiln-vessel* "/ios-swift.lisp"))
+;; C FROM LISP (modus's C-CALL): the frameworks called from Lisp -- Metal (gpu.lisp), VideoToolbox, MediaPlayer,
+;; GameController, UserNotifications, CoreLocation, CoreMotion, WatchConnectivity.  Before them all: it pushes
+;; :KILN-C, which their Apple sections are read under
+(load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 ;; the Mac's own: the window's title, chrome and size (modus's host/macos/swift/MacWindow.swift)
 (load (concatenate 'string *kiln-vessel* "/mac-window.lisp"))
 ;; the storybook's GPU and speech stories name these packages (their Swift halves are not on the Mac yet)
@@ -83,9 +87,7 @@
 (load (concatenate 'string *kiln-vessel* "/speech.lisp"))
 ;; the camera (modus's host/ios/swift/Camera.swift): the storybook's camera story names its package
 (load (concatenate 'string *kiln-vessel* "/camera.lisp"))
-;; Media's H.264 and HEVC in the platform's decoder: VideoToolbox called from Lisp (vessel's darwin-c.lisp, modus's
-;; C-CALL), reel where it is not
-(load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
+;; Media's H.264 and HEVC in the platform's decoder (VideoToolbox, called from Lisp), reel where it declines
 (load (concatenate 'string *kiln-vessel* "/native-video.lisp"))
 ;; ...scaled by the decoder to what Media's player holds (its frame pool's largest picture), as on the phone: a
 ;; full-size 1080p film ran even this desk's heap out (GC: HEAP EXHAUSTED, measured)

@@ -139,6 +139,33 @@ Logs and a record of the run go to WORKSPACE/.ci-local/.
 
 (defstruct job repo name proc log start (result nil) (seconds 0))
 
+(defun process-table ()
+  "Every live process as (pid . ppid), from ps."
+  (let ((table '()))
+    (with-input-from-string (s (nth-value 1 (run '("ps" "-A" "-o" "pid=,ppid="))))
+      (loop for line = (read-line s nil) while line
+            do (multiple-value-bind (pid end) (parse-integer line :junk-allowed t)
+                 (let ((ppid (and pid (parse-integer line :start end :junk-allowed t))))
+                   (when ppid (push (cons pid ppid) table))))))
+    table))
+
+(defun descendants (pid table)
+  (loop for (c . pp) in table when (eql pp pid) append (cons c (descendants c table))))
+
+(defun kill-tree (proc)
+  "Kill PROC and every process under it.  Killing the job's child alone left its bin/test and
+whatever that started running, reparented to init and often spinning: stop the whole tree
+first (no new forks), look again for anything forked meanwhile, then KILL it all."
+  (let ((pid (ignore-errors (uiop:process-info-pid proc))) (seen '()))
+    (when pid
+      (loop repeat 2 do
+        (let ((new (set-difference (cons pid (descendants pid (process-table))) seen)))
+          (when new
+            (run (list* "kill" "-STOP" (mapcar #'princ-to-string new)))
+            (setf seen (append new seen)))))
+      (run (list* "kill" "-KILL" (mapcar #'princ-to-string seen))))
+    (ignore-errors (uiop:wait-process proc))))
+
 (defun start-job (repo state)
   (let* ((name (repo-name repo))
          (log (merge-pathnames (format nil "~a.log" name) state)))
@@ -168,26 +195,28 @@ Logs and a record of the run go to WORKSPACE/.ci-local/.
 
 (defun run-jobs (repos state jobs timeout)
   (let ((queue (copy-list repos)) (running '()) (done '()))
-    (loop while (or queue running)
-          do (loop while (and queue (< (length running) jobs))
-                   do (let ((j (start-job (pop queue) state)))
-                        (say "start ~a" (job-name j)) (push j running)))
-             (sleep 0.5)
-             (dolist (j running)
-               (let ((age (- (get-universal-time) (job-start j))))
-                 (cond ((not (uiop:process-alive-p (job-proc j)))
-                        (setf (job-result j) (if (zerop (uiop:wait-process (job-proc j))) :pass :fail)
-                              (job-seconds j) age))
-                       ((> age timeout)
-                        (uiop:terminate-process (job-proc j) :urgent t)
-                        (ignore-errors (uiop:wait-process (job-proc j)))
-                        (setf (job-result j) :timeout (job-seconds j) age)))
-                 (when (job-result j)
-                   (say "~a ~a (~ds)~@[  -- ~a~]"
-                        (ecase (job-result j) (:pass "PASS") (:fail "FAIL") (:timeout "HUNG"))
-                        (job-name j) (job-seconds j)
-                        (and (not (eq (job-result j) :pass)) (namestring (job-log j))))
-                   (setf running (remove j running)) (push j done)))))
+    ;; an interrupt or an error here leaves no job's tests behind either
+    (unwind-protect
+      (loop while (or queue running)
+            do (loop while (and queue (< (length running) jobs))
+                     do (let ((j (start-job (pop queue) state)))
+                          (say "start ~a" (job-name j)) (push j running)))
+               (sleep 0.5)
+               (dolist (j running)
+                 (let ((age (- (get-universal-time) (job-start j))))
+                   (cond ((not (uiop:process-alive-p (job-proc j)))
+                          (setf (job-result j) (if (zerop (uiop:wait-process (job-proc j))) :pass :fail)
+                                (job-seconds j) age))
+                         ((> age timeout)
+                          (kill-tree (job-proc j))
+                          (setf (job-result j) :timeout (job-seconds j) age)))
+                   (when (job-result j)
+                     (say "~a ~a (~ds)~@[  -- ~a~]"
+                          (ecase (job-result j) (:pass "PASS") (:fail "FAIL") (:timeout "HUNG"))
+                          (job-name j) (job-seconds j)
+                          (and (not (eq (job-result j) :pass)) (namestring (job-log j))))
+                     (setf running (remove j running)) (push j done)))))
+      (mapc (lambda (j) (kill-tree (job-proc j))) running))
     (nreverse done)))
 
 ;;; ------------------------------------------------------------------ kiln's own checks

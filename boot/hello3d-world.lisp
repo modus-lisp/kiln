@@ -43,6 +43,8 @@
 ;; GameController, UserNotifications, CoreLocation, CoreMotion, WatchConnectivity.  Before them all: it pushes
 ;; :KILN-C, which their Apple sections are read under
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
+;; the phone's native components from Lisp (UIKit by C-CALL), a component at a time: SWIFT-CALL looks there first
+(load (concatenate 'string *kiln-vessel* "/darwin-ui.lisp"))
 (load (concatenate 'string *kiln-vessel* "/mac-window.lisp"))
 (load (concatenate 'string *kiln-vessel* "/gpu.lisp"))
 (load (concatenate 'string *kiln-vessel* "/gamepad.lisp"))
@@ -60,5 +62,8 @@
         (format t "~&kiln: compiled ~D functions in ~D modules, ~D left to the interpreter~%"
                 (first r) (second r) (third r))
         (format t "~&kiln: saving ~A~%" core)
-        (save-and-die core))
+        (progn
+          ;; C calls keep what they looked up, this process's: the saved world looks again where it runs
+          (let ((f (find-symbol "FORGET-PROCESS" "KILN-C"))) (when f (funcall f)))
+          (save-and-die core)))
       (hello3d:main)))

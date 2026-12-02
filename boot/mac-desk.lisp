@@ -145,5 +145,8 @@
         (format t "~&kiln: compiled ~D functions in ~D modules, ~D left to the interpreter~%"
                 (first r) (second r) (third r))
         (format t "~&kiln: saving ~A~%" core)
-        (save-and-die core))
+        (progn
+          ;; C calls keep what they looked up, this process's: the saved world looks again where it runs
+          (let ((f (find-symbol "FORGET-PROCESS" "KILN-C"))) (when f (funcall f)))
+          (save-and-die core)))
       (kiln-mac-main)))

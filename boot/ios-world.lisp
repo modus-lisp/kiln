@@ -110,6 +110,10 @@
   (error "kiln: operandi has an API key set while building the world; it would be saved into the app"))
 ;; the camera (modus's host/ios/swift/Camera.swift): the storybook's camera story names its package
 (load (concatenate 'string *kiln-vessel* "/camera.lisp"))
+;; Media's H.264 and HEVC in the platform's decoder: VideoToolbox called from Lisp (vessel's darwin-c.lisp, modus's
+;; C-CALL), reel where it is not
+(load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
+(load (concatenate 'string *kiln-vessel* "/native-video.lisp"))
 ;; the microphone's samples (modus's host/ios/swift/Microphone.swift), for the storybook's microphone story
 (load (concatenate 'string *kiln-vessel* "/microphone.lisp"))
 ;; Now Playing and the media keys (modus's host/ios/swift/NowPlaying.swift), for the storybook's playing story

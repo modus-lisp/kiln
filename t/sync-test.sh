@@ -108,4 +108,24 @@ out=$(KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync 
   && printf '%s\n' "$out" | grep -q "relinked *AGENTS.md -> modus/org/AGENTS.md" \
   && ok "a link to the old .github guide is moved to modus/org" || fail "relink: $out"
 
+# ASDF: a sync of a workspace kiln is not in touches nobody's Lisp; opted in, it writes the
+# source-registry file and takes its own old links out of local-projects, leaving the rest.
+cfg=$WORK/xdg; lp=$WORK/ql/local-projects; mkdir -p "$lp"
+ln -s "$ws/alpha/alpha.asd" "$lp/alpha.asd"; ln -s "$ws/gone/gone.asd" "$lp/gone.asd"
+ln -s /elsewhere/theirs.asd "$lp/theirs.asd"; echo index > "$lp/system-index.txt"
+out=$(XDG_CONFIG_HOME=$cfg KILN_QUICKLISP=$WORK/ql KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync "$ws" 2>&1)
+[ ! -e "$cfg/common-lisp/source-registry.conf.d/50-modus-lisp.conf" ] && [ -L "$lp/alpha.asd" ] \
+  && ok "a sync of another workspace leaves ASDF's config and local-projects alone" || fail "not opted in: $out"
+out=$(KILN_SYNC_ASDF=1 XDG_CONFIG_HOME=$cfg KILN_QUICKLISP=$WORK/ql KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync "$ws" 2>&1)
+conf=$cfg/common-lisp/source-registry.conf.d/50-modus-lisp.conf
+grep -q "(:tree \"$(cd "$ws" && pwd)/\")" "$conf" 2>/dev/null && grep -q '(:also-exclude "deps" "vendor" ".claude")' "$conf" \
+  && ok "opted in: ASDF's source registry names the workspace, without deps, vendor, .claude" || fail "conf: $out"
+[ ! -e "$lp/alpha.asd" ] && [ ! -L "$lp/gone.asd" ] && [ -L "$lp/theirs.asd" ] && [ ! -e "$lp/system-index.txt" ] \
+  && printf '%s\n' "$out" | grep -q "unlinked *2 link" \
+  && ok "links into the workspace leave local-projects (broken ones too), with the index; others stay" \
+  || fail "local-projects: $(ls -A "$lp") / $out"
+out=$(KILN_SYNC_ASDF=1 XDG_CONFIG_HOME=$cfg KILN_QUICKLISP=$WORK/ql KILN_SYNC_LIST="$WORK/list" KILN_SYNC_URL="file://$WORK/up/" "$KILN" sync "$ws" 2>&1)
+printf '%s\n' "$out" | grep -qE "^ +(asdf|unlinked) " && fail "second sync rewrote: $out" \
+  || ok "a second sync leaves the config and local-projects as they are"
+
 exit $rc

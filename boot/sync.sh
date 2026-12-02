@@ -147,6 +147,43 @@ if [ -f "$DEST/$guide" ]; then
   done
 fi
 
+# ---- ASDF and Quicklisp ----------------------------------------------------------------
+#
+# Every Lisp that loads ASDF -- and Quicklisp on top of it -- finds the workspace's systems:
+# each repo's own, never a copy vendored inside another repo (cl-consensus/deps/seal is an
+# old seal) or one in a worktree under .claude.  ASDF's user configuration says that in one
+# file, and ASDF reads it before Quicklisp's local-projects, so nothing there can shadow it.
+#
+# ONLY FOR THE WORKSPACE KILN ITSELF IS IN: a sync into another directory (a scratch copy,
+# CI's) must not repoint this person's Lisp at it.  KILN_SYNC_ASDF=1 / 0 says otherwise.
+# Links into this workspace that an older setup made in local-projects (one per .asd, by
+# hand or dist/link-local.sh: some broken, some missing) go, with Quicklisp's cached index
+# of them; any other entry there is the person's and stays.
+home_ws=$(cd "$(dirname "$0")/../.." && pwd -P)
+asdf_on=${KILN_SYNC_ASDF:-$([ "$(cd "$DEST" && pwd -P)" = "$home_ws" ] && echo 1 || echo 0)}
+if [ "$asdf_on" = 1 ]; then
+  confd=${XDG_CONFIG_HOME:-$HOME/.config}/common-lisp/source-registry.conf.d
+  conf=$confd/50-modus-lisp.conf
+  want=$(printf ';; written by kiln sync: this workspace'"'"'s systems, for every Lisp that loads ASDF\n(:also-exclude "deps" "vendor" ".claude")\n(:tree "%s/")\n' "$DEST")
+  if [ "$(cat "$conf" 2>/dev/null)" != "$want" ]; then
+    mkdir -p "$confd" && printf '%s\n' "$want" > "$conf" \
+      && printf '  %-8s %s\n' "asdf" "$conf -> $DEST (deps, vendor and .claude excluded)"
+  fi
+  lp=${KILN_QUICKLISP:-$HOME/quicklisp}/local-projects
+  gone=0
+  if [ -d "$lp" ]; then
+    for f in "$lp"/*; do
+      [ -L "$f" ] || continue
+      # tr -s /: a link made from a path with "//" in it is still into this workspace
+      case "$(readlink "$f" | tr -s /)" in "$DEST"/*) rm -f "$f" && gone=$((gone + 1)) ;; esac
+    done
+  fi
+  if [ "$gone" != 0 ]; then
+    rm -f "$lp/system-index.txt"
+    printf '  %-8s %s\n' "unlinked" "$gone link(s) into this workspace from $lp (ASDF finds it now)"
+  fi
+fi
+
 echo
 for v in cloned updated current kept skipped failed; do
   n=$(printf '%s\n' "$results" | grep -c "^$v ")

@@ -43,9 +43,9 @@
 (load (concatenate 'string *kiln-vessel* "/gpu.lisp"))
 (load (concatenate 'string *kiln-vessel* "/gamepad.lisp"))
 (load (concatenate 'string *kiln-vessel* "/sound.lisp"))
-(load (concatenate 'string *kiln-vessel* "/notify.lisp"))
-;; C from Lisp (modus's C-CALL): location.lisp calls CoreLocation through it
+;; C from Lisp (modus's C-CALL): notify.lisp and location.lisp call UserNotifications and CoreLocation through it
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
+(load (concatenate 'string *kiln-vessel* "/notify.lisp"))
 (load (concatenate 'string *kiln-vessel* "/location.lisp"))
 (load (concatenate 'string *kiln-vessel* "/motion.lisp"))
 (load (concatenate 'string *kiln-vessel* "/link.lisp"))

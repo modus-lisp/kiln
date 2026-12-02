@@ -27,12 +27,7 @@
 # Env: KILN_HEAP, GLASS_DISPLAY, GLASS_APPS, GLASS_VOICE, GLASS_EARS.
 set -euo pipefail
 
-ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-IMAGE=${KILN_IMAGE:-modus-lisp/kiln}
-# ...and so is the container's name, for the same reason: `kiln' on display 1, `kiln2'
-# on display 2.  Otherwise a second `kiln run' finds the first already running and
-# reports success about somebody else's desktop.
-NAME=${KILN_NAME:-kiln$([[ ${GLASS_DISPLAY:-1} == 1 ]] || echo "${GLASS_DISPLAY:-1}")}
+ROOT=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/.." && pwd -P)
 DISPLAY_N=${GLASS_DISPLAY:-1}
 
 VNC_PORT=$((5900 + DISPLAY_N))

@@ -239,6 +239,7 @@ suite_storybook() {
   tap "put";       expect "text: hello" 3
   tap "picker";    expect "colour: red" 3
   tap "select blue"; expect "colour: blue" 3     # the button selects the wheel's blue row, and the readout follows
+  tap_at 199 236;  expect "colour: green" 3     # a tap on the row above the wheel's middle (green) chooses it
   tap "blur";      expect "blurred" 3
   tap "pan";       expect "dragged: none" 3
   swipe_points 100 230 330 230                  # a horizontal drag across the label

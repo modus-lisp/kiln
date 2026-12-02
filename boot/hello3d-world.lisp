@@ -41,10 +41,11 @@
 (load (concatenate 'string *kiln-vessel* "/ios-swift.lisp"))
 (load (concatenate 'string *kiln-vessel* "/mac-window.lisp"))
 (load (concatenate 'string *kiln-vessel* "/gpu.lisp"))
+;; C from Lisp (modus's C-CALL): gamepad, notify, location, motion and link call Apple's frameworks through it,
+;; so it comes before them (it pushes :KILN-C, which their Apple sections are read under)
+(load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 (load (concatenate 'string *kiln-vessel* "/gamepad.lisp"))
 (load (concatenate 'string *kiln-vessel* "/sound.lisp"))
-;; C from Lisp (modus's C-CALL): notify.lisp and location.lisp call UserNotifications and CoreLocation through it
-(load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 (load (concatenate 'string *kiln-vessel* "/notify.lisp"))
 (load (concatenate 'string *kiln-vessel* "/location.lisp"))
 (load (concatenate 'string *kiln-vessel* "/motion.lisp"))

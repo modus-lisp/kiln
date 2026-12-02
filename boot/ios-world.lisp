@@ -28,7 +28,7 @@
 (dolist (repo '("glass" "cram" "warp" "warp/glass" "warp/media" "gesso" "scribe" "brotli-pure"
                 "cassette" "reed" "reel" "cl-transport" "natrium" "seal" "conch" "chirp"
                 ;; operandi, the agent (vessel's operandi.lisp), and what it takes that the rest does not
-                "operandi" "operandi-gui" "json-simple" "cl-sev-snp" "witness" "cl-nostr" "secp256k1-fast"
+                "operandi" "operandi-gui" "json-simple" "cl-sev-snp" "witness" "cl-nostr" "secp256k1-fast" "comb"
                 "pigment" "stencil" "webp-pure" "png-pure" "quill"
                 ;; Files: warren, the column file browser (gesso, glass, scribe, pigment: all here already)
                 "warren"

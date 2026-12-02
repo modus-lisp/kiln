@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # https-proxy.sh — what `--https-proxy' decides, without a network.
 #
-#   bin/kiln container --https-proxy=URL   what reaches the engine, and what is printed
 #   boot/clone-org.lisp (INSTALL-PROXY)    what the clones are routed through, and what
 #                                          is logged
 #
@@ -22,46 +21,6 @@ ok()   { printf '  ok   %s\n' "$1"; }
 fail() { printf '  FAIL %s\n' "$1"; rc=1; }
 group() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 SECRET=s3cret-do-not-print
-
-group "bin/kiln container --https-proxy"
-cat > "$WORK/engine" <<'EOF'
-#!/bin/sh
-echo "ENGINE-ARGS: $*"
-EOF
-chmod +x "$WORK/engine"
-run() { KILN_ENGINE="$WORK/engine" "$KILN" container "$@" 2>&1; }
-
-out=$(run --https-proxy=http://proxy.example:3128)
-case $out in
-  *"--build-arg HTTPS_PROXY=http://proxy.example:3128 --build-arg https_proxy=http://proxy.example:3128"*)
-    ok "the proxy reaches the engine as both predefined proxy build args" ;;
-  *) fail "proxy build args missing: $out" ;;
-esac
-case $out in *"https proxy: proxy.example:3128"*) ok "host and port are reported" ;;
-  *) fail "no proxy report: $out" ;; esac
-
-out=$(run --https-proxy "http://kiln:$SECRET@proxy.example:3128")
-case $out in *"--build-arg HTTPS_PROXY=http://kiln:$SECRET@proxy.example:3128"*)
-  ok "credentials reach the engine (the build needs them)" ;;
-  *) fail "credentialled proxy not passed: $out" ;; esac
-report=$(printf '%s\n' "$out" | grep -v '^ENGINE-ARGS:')
-case $report in *"$SECRET"*) fail "kiln printed the proxy password: $report" ;;
-  *) ok "kiln's own output never shows the password" ;; esac
-case $report in *"with credentials, not shown"*) ok "and says that there are credentials" ;;
-  *) fail "no credentials note: $report" ;; esac
-
-out=$(run --https-proxy=https://proxy.example:3128)
-if [[ $out == *"expected http://"* && $out != *ENGINE-ARGS* ]]; then ok "an https:// proxy URL is refused"
-else fail "https:// proxy URL not refused: $out"; fi
-out=$(run --https-proxy=http://proxy.example)
-if [[ $out == *"expected http://"* && $out != *ENGINE-ARGS* ]]; then ok "a proxy URL with no port is refused"
-else fail "port-less proxy URL not refused: $out"; fi
-out=$(run --https-proxy)
-if [[ $out == *"needs a URL"* && $out != *ENGINE-ARGS* ]]; then ok "--https-proxy with no value is refused"
-else fail "missing value not refused: $out"; fi
-out=$(run)
-case $out in *HTTPS_PROXY*) fail "no flag, yet a proxy was passed: $out" ;;
-  *) ok "without the flag, no proxy is passed" ;; esac
 
 group "clone-org.lisp: where the clones go"
 command -v sbcl >/dev/null || { printf '  skip no sbcl on PATH\n'; exit $rc; }

@@ -1,11 +1,7 @@
 # config.sh — read /etc/kiln/config into the environment.
 #
-# Sourced by boot/entrypoint.sh (inside the image) and by bin/kiln (on the host), so
-# there is exactly ONE implementation of what the .config means.  It was briefly two,
-# which is the arrangement that guarantees they eventually disagree about something
-# small and load-bearing.
-#
-# POSIX sh on purpose: the entrypoint runs under dash.
+# Sourced by bin/kiln (kiln local, kiln desktop): the one implementation of what the .config
+# means.  POSIX sh, as it has always been.
 
 # ---- the .config, applied ----------------------------------------------------
 #

@@ -1,0 +1,374 @@
+":" ; exec "${LISP:-sbcl}" --script "$0" "$@"
+;;;; bin/ci — the org's CI, on this machine.  `kiln/bin/ci --help'.
+;;;;
+;;;; Every repo runs the same two things in CI (modus/org/AGENTS.md §6): `bin/test', and
+;;;; `bin/NAME --help' for each command.  So local CI is that, for every repo in the
+;;;; workspace, a few at a time and each with a time limit, followed by the checks that
+;;;; belong to kiln alone: repos.lock against the checkouts, seed.sh under dash, and with
+;;;; --full the fresh-Mac build and a desktop asked questions over its control socket.
+;;;; That last is the only place the fresh-Mac check runs: GitHub runs Linux only (macOS
+;;;; minutes cost ten times as much), so macos.yml was removed on 2026-12-01.
+;;;;
+;;;; This replaces ci-local.sh and ci-fresh.sh.  It drives other processes, so it needs a
+;;;; Lisp that can start them -- through UIOP only, no SB-anything, so SBCL, CCL and ABCL
+;;;; all can; a Lisp machine runs each repo's tests in the image instead, through
+;;;; asdf:test-system.  Parallel work is parallel PROCESSES, never threads.
+
+(require :asdf)
+
+(defpackage #:kiln.ci (:use #:cl))
+(in-package #:kiln.ci)
+
+(defvar *kiln* (uiop:pathname-parent-directory-pathname (uiop:pathname-directory-pathname *load-truename*)))
+(defvar *lisp* (let ((l (uiop:getenv "LISP"))) (if (and l (plusp (length l))) l "sbcl")))
+(defvar *org* "modus-lisp")
+
+(defun usage (s)
+  (format s "usage: kiln/bin/ci [options] [REPO...]
+
+Run the org's CI on this machine, the way each repo's gates.yml runs it: every repo's
+bin/test, and `bin/NAME --help' for each of its commands; then kiln's own checks
+(repos.lock against the checkouts, seed.sh under dash).  With REPO names, only those
+repos (and no kiln checks unless kiln is named).  Exits 0 only if nothing failed.
+
+options:
+  --fresh DIR     first make DIR (which must not exist) a new workspace and run there:
+                  every repo in repos.lock at its pinned commit, from GitHub, and kiln and
+                  cl-marmot from this workspace's committed HEAD
+  --local         with --fresh: every repo from this workspace's committed HEAD instead --
+                  your unpushed commits, nobody's uncommitted edits; the pin check is skipped
+  --full          also the fresh-Mac build, its glass gate, and a desktop started and asked
+                  questions over its control socket (the fresh-Mac check; minutes)
+  --jobs N        repos tested at once (default 4)
+  --timeout SECS  limit for each repo's tests (default 600)
+  --list          print the repos that would run, and stop
+  -h, --help      this text
+
+environment:
+  LISP            the Lisp every test and command runs on (default: sbcl)
+
+Logs and a record of the run go to WORKSPACE/.ci-local/.
+"))
+
+;;; ------------------------------------------------------------------ small helpers
+
+(defun say (fmt &rest args) (format t "~&~?~%" fmt args) (finish-output))
+
+(defun run (cmd &key directory (output :string))
+  "CMD's (values exit-code output), never signalling on a non-zero exit."
+  (multiple-value-bind (out err code)
+      (uiop:run-program cmd :directory directory :output output :error-output :output
+                            :ignore-error-status t)
+    (declare (ignore err))
+    (values code out)))
+
+(defun dir (p) (uiop:ensure-directory-pathname p))
+(defun sub (base &rest names) (dir (merge-pathnames (format nil "~{~a/~}" names) base)))
+(defun repo-name (d) (car (last (pathname-directory d))))
+(defun git-p (d) (or (probe-file (merge-pathnames ".git/" d)) (probe-file (merge-pathnames ".git" d))))
+
+(defun lock-entries (kiln)
+  "((NAME BRANCH COMMIT) ...) from kiln/repos.lock."
+  (with-open-file (in (merge-pathnames "repos.lock" kiln))
+    (loop for line = (read-line in nil) while line
+          for ws = (remove "" (uiop:split-string (string-trim '(#\Space #\Tab #\Return) line)
+                                                 :separator '(#\Space #\Tab))
+                           :test #'string=)
+          when (and ws (alpha-char-p (char (first ws) 0))) collect ws)))
+
+(defun polyglot-p (file)
+  "Does FILE start with the Lisp command header (AGENTS.md §6)?"
+  (with-open-file (in file :if-does-not-exist nil)
+    (let ((line (and in (read-line in nil ""))))
+      (and line (uiop:string-prefix-p "\":\" ; exec" line)))))
+
+(defun commands (repo)
+  "REPO's commands: bin/ files in the Lisp command format, except bin/test."
+  (sort (loop for f in (uiop:directory-files (sub repo "bin"))
+              when (and (null (pathname-type f)) (string/= (pathname-name f) "test") (polyglot-p f))
+                collect f)
+        #'string< :key #'namestring))
+
+;;; ------------------------------------------------------------------ --fresh
+
+(defun clone-pinned (name sha into)
+  (let ((d (namestring (sub into name))))
+    (ensure-directories-exist d)
+    (and (zerop (run (list "git" "-C" d "init" "-q")))
+         (zerop (run (list "git" "-C" d "remote" "add" "origin" (format nil "https://github.com/~a/~a.git" *org* name))))
+         (zerop (run (list "git" "-C" d "fetch" "-q" "--depth" "1" "origin" sha)))
+         (zerop (run (list "git" "-C" d "checkout" "-q" "--detach" "FETCH_HEAD"))))))
+
+(defun clone-local (name from into)
+  (zerop (run (list "git" "clone" "-q" (namestring (sub from name)) (namestring (sub into name))))))
+
+(defun make-fresh (target local)
+  "Make TARGET a new workspace.  Returns T if every clone worked."
+  (when (probe-file target) (say "ci: ~a already exists; choose a new directory" target) (uiop:quit 2))
+  (ensure-directories-exist target)
+  (let* ((from (uiop:pathname-parent-directory-pathname *kiln*))
+         (jobs (append (loop for (name nil sha) in (lock-entries *kiln*)
+                             unless (string= name "kiln")
+                               collect (if local (list name :local) (list name sha)))
+                       (list (list "cl-marmot" :local) (list "kiln" :local))))
+         (fails 0))
+    (say "ci: cloning ~d repos into ~a (~:[repos.lock pins~;local commits~])" (length jobs) target local)
+    ;; eight at a time, each in its own process (bin/ci --clone-one): a clone is network- or
+    ;; disk-bound, and processes keep this portable where threads would not be
+    (let ((queue jobs) (running '()))
+      (loop while (or queue running)
+            do (loop while (and queue (< (length running) 8))
+                     do (destructuring-bind (name how) (pop queue)
+                          (push (cons name (uiop:launch-program
+                                            (list *lisp* "--script" (namestring (merge-pathnames "bin/ci" *kiln*))
+                                                  "--clone-one" name (if (eq how :local) "local" how)
+                                                  (namestring from) (namestring target))
+                                            :output nil :error-output nil))
+                                running)))
+               (sleep 0.2)
+               (dolist (r running)
+                 (unless (uiop:process-alive-p (cdr r))
+                   (let ((ok (zerop (uiop:wait-process (cdr r)))))
+                     (unless ok (incf fails))
+                     (say "  ~:[FAIL~;ok  ~] ~a" ok (car r))
+                     (setf running (remove r running)))))))
+    (when local (with-open-file (s (merge-pathnames ".ci-fresh-local" target) :direction :output :if-exists :supersede) (declare (ignore s))))
+    (zerop fails)))
+
+;;; ------------------------------------------------------------------ a repo's CI
+
+(defstruct job repo name proc log start (result nil) (seconds 0))
+
+(defun start-job (repo state)
+  (let* ((name (repo-name repo))
+         (log (merge-pathnames (format nil "~a.log" name) state)))
+    ;; bin/test then each command's --help, in one child so a repo is one slot.  The child
+    ;; is this Lisp too: no shell between them.
+    (make-job :repo repo :name name :log log :start (get-universal-time)
+              :proc (uiop:launch-program
+                     (list *lisp* "--script" (namestring (merge-pathnames "bin/ci" *kiln*))
+                           "--one-repo" (namestring repo))
+                     :output (namestring log) :if-output-exists :supersede
+                     :error-output :output :directory (namestring repo)))))
+
+(defun one-repo (repo)
+  "Run inside the child: bin/test, then every command's --help.  Exit status = failures."
+  (let ((fails 0) (repo (dir repo)))
+    (say "== ~a: bin/test" (repo-name repo))
+    (let ((code (run (list *lisp* "--script" (namestring (merge-pathnames "bin/test" repo)))
+                     :directory repo :output *standard-output*)))
+      (unless (zerop code) (incf fails) (say "FAIL bin/test (exit ~a)" code)))
+    (dolist (cmd (commands repo))
+      (multiple-value-bind (code out)
+          (run (list *lisp* "--script" (namestring cmd) "--help") :directory repo)
+        (let ((ok (and (eql code 0) (search "usage:" out))))
+          (say "~:[FAIL~;ok  ~] bin/~a --help~@[ (exit ~a)~]" ok (pathname-name cmd) (and (not ok) code))
+          (unless ok (incf fails) (write-string out)))))
+    (uiop:quit (min fails 1))))
+
+(defun run-jobs (repos state jobs timeout)
+  (let ((queue (copy-list repos)) (running '()) (done '()))
+    (loop while (or queue running)
+          do (loop while (and queue (< (length running) jobs))
+                   do (let ((j (start-job (pop queue) state)))
+                        (say "start ~a" (job-name j)) (push j running)))
+             (sleep 0.5)
+             (dolist (j running)
+               (let ((age (- (get-universal-time) (job-start j))))
+                 (cond ((not (uiop:process-alive-p (job-proc j)))
+                        (setf (job-result j) (if (zerop (uiop:wait-process (job-proc j))) :pass :fail)
+                              (job-seconds j) age))
+                       ((> age timeout)
+                        (uiop:terminate-process (job-proc j) :urgent t)
+                        (ignore-errors (uiop:wait-process (job-proc j)))
+                        (setf (job-result j) :timeout (job-seconds j) age)))
+                 (when (job-result j)
+                   (say "~a ~a (~ds)~@[  -- ~a~]"
+                        (ecase (job-result j) (:pass "PASS") (:fail "FAIL") (:timeout "HUNG"))
+                        (job-name j) (job-seconds j)
+                        (and (not (eq (job-result j) :pass)) (namestring (job-log j))))
+                   (setf running (remove j running)) (push j done)))))
+    (nreverse done)))
+
+;;; ------------------------------------------------------------------ kiln's own checks
+
+(defun check-lock-pinned (root)
+  (let ((fails 0))
+    (loop for (name nil sha) in (lock-entries *kiln*)
+          for d = (sub root name)
+          do (if (not (git-p d))
+                 (progn (say "  ~a is not checked out under ~a" name root) (incf fails))
+                 (multiple-value-bind (code out) (run (list "git" "-C" (namestring d) "rev-parse" "HEAD"))
+                   (let ((have (string-trim '(#\Newline) out)))
+                     (unless (and (zerop code) (string= have sha))
+                       (say "  MISMATCH ~a: lock says ~a, checkout is ~a" name (subseq sha 0 12)
+                            (subseq have 0 (min 12 (length have))))
+                       (incf fails))))))
+    (when (zerop fails) (say "  every checkout matches repos.lock"))
+    (zerop fails)))
+
+(defun check-lock-covers ()
+  ;; the locked repos require bobbin and comb, so the lock must name them
+  (let ((names (mapcar #'first (lock-entries *kiln*))))
+    (loop for r in '("bobbin" "comb")
+          always (or (member r names :test #'string=)
+                     (progn (say "  repos.lock does not name ~a (run bin/kiln lock)" r) nil)))))
+
+(defun check-seed-dash ()
+  (if (not (ignore-errors (zerop (run '("sh" "-c" "command -v dash")))))
+      (progn (say "  dash is not installed (brew install dash, or apt-get install dash)") nil)
+      (zerop (run (list "dash" "-n" (namestring (merge-pathnames "boot/seed.sh" *kiln*)))))))
+
+(defun kiln-eval (form)
+  (nth-value 1 (run (list (namestring (merge-pathnames "bin/kiln" *kiln*)) "eval" form) :directory *kiln*)))
+
+(defun check-mac-turnkey (root state)
+  "The fresh-Mac check (macos.yml's steps, before CI went Linux-only): `kiln build' here, the glass gate against its core, then a
+desktop (`kiln local --view --control', as CI starts it) asked over its control socket for
+its name and menu, made to open Files, and stopped with SIGTERM.  On display 9 with its own
+KILN_ETC/KILN_STATE, so it never meets a desktop you are running."
+  (let* ((etc (namestring (sub state "dot-kiln")))
+         (env `(("MODUS_ROOT" . ,(namestring root)) ("KILN_ROOT" . ,(namestring root))
+                ("KILN_SEED" . ,(namestring (sub state "kiln-seed")))
+                ("KILN_ETC" . ,etc) ("KILN_STATE" . ,etc)
+                ("SDL_VIDEODRIVER" . "dummy") ("GLASS_DISPLAY" . "9")))
+         (ok t))
+    (loop for (k . v) in env do (setf (uiop:getenv k) v))
+    (unless (zerop (run (list (namestring (merge-pathnames "bin/kiln" *kiln*)) "build" (namestring root))
+                        :directory *kiln* :output *standard-output*))
+      (return-from check-mac-turnkey nil))
+    (let ((core (format nil "~amodus.core.sbcl-~a" etc
+                        (second (uiop:split-string (string-trim '(#\Newline) (nth-value 1 (run (list *lisp* "--version"))))
+                                                   :separator " ")))))
+      (say "== glass/inspect/mic-gate.lisp")
+      (unless (zerop (run (list *lisp* "--core" core "--dynamic-space-size" "4096" "--noinform"
+                                "--disable-debugger" "--load" "glass/inspect/mic-gate.lisp")
+                          :directory root :output *standard-output*))
+        (say "  glass/inspect/mic-gate.lisp failed") (setf ok nil)))
+    (say "== a desktop starts, and answers over its own control socket")
+    (let* ((out (nth-value 1 (run (list (namestring (merge-pathnames "bin/kiln" *kiln*)) "local" "--display=9" "--view"
+                                        "--control" "--mic=off" "--size=800x600" "--detach")
+                                  :directory *kiln*)))
+           (pid (let ((i (search "detached — pid " out)))
+                  (and i (parse-integer out :start (+ i (length "detached — pid ")) :junk-allowed t))))
+           (log (format nil "~asession-9.log" etc))
+           (sock nil))
+      (loop repeat 60 until sock
+            do (with-open-file (in log :if-does-not-exist nil)
+                 (when in
+                   (loop for line = (read-line in nil) while line
+                         when (uiop:string-prefix-p "kiln: control " line)
+                           do (let ((p (string-trim " " (subseq line (length "kiln: control ")))))
+                                (when (probe-file p) (setf sock p))))))
+               (unless sock (sleep 2)))
+      (flet ((stop (signal) (when pid (run (list "kill" signal (princ-to-string pid))))))
+        (unless sock
+          (say "  no control socket; see ~a" log) (stop "-9")
+          (return-from check-mac-turnkey nil))
+        (let ((a (kiln-eval "(list :name glass:*desktop-name* :menu (length (wm-available-apps)) :density (wm-session-call nil (function wm-density)))")))
+          (say "  answered: ~a" (string-trim '(#\Newline) a))
+          (when (or (search "NAME NIL" a) (search "ERROR" a) (not (search "MENU" a))) (setf ok nil)))
+        (say "== ...and opens a window when asked")
+        (kiln-eval "(progn (wm-session-call nil (lambda (wm) (wm-open wm \"Files\"))) :opened)")
+        (sleep 3)
+        (let ((w (kiln-eval "(wm-session-call nil (lambda (wm) (mapcar (function surf-title) (wm-surfaces wm))))")))
+          (say "  windows: ~a" (string-trim '(#\Newline) w))
+          (unless (search "Files" w) (setf ok nil)))
+        (say "== ...and stops cleanly")
+        (if (not pid)
+            (progn (say "  no pid for the desktop") (setf ok nil))
+            (progn (stop "-TERM")
+                   (if (loop repeat 20 thereis (/= 0 (run (list "kill" "-0" (princ-to-string pid)))) do (sleep 1))
+                       (say "  stopped")
+                       (progn (say "  the desktop did not stop on SIGTERM") (stop "-9") (setf ok nil)))))))
+    ok))
+
+;;; ------------------------------------------------------------------ main
+
+(defun parse-args (args)
+  (let ((opts (list :jobs 4 :timeout 600 :repos '())))
+    (loop while args
+          do (let ((a (pop args)))
+               (flet ((value ()
+                        (or (pop args) (progn (format *error-output* "ci: ~a needs a value~%~%" a)
+                                              (usage *error-output*) (uiop:quit 2))))
+                      (int (s) (or (ignore-errors (parse-integer s))
+                                   (progn (format *error-output* "ci: ~a wants a number, got ~s~%~%" a s)
+                                          (usage *error-output*) (uiop:quit 2)))))
+                 (cond ((member a '("-h" "--help") :test #'string=) (usage *standard-output*) (uiop:quit 0))
+                       ((string= a "--one-repo") (one-repo (value)))
+                       ((string= a "--clone-one")   ; NAME (SHA | local) FROM TARGET: one clone, in a child
+                        (let* ((name (value)) (how (value)) (from (dir (value))) (target (dir (value))))
+                          (uiop:quit (if (if (string= how "local") (clone-local name from target)
+                                             (clone-pinned name how target))
+                                         0 1))))
+                       ((string= a "--fresh") (setf (getf opts :fresh) (value)))
+                       ((string= a "--local") (setf (getf opts :local) t))
+                       ((string= a "--full") (setf (getf opts :full) t))
+                       ((string= a "--list") (setf (getf opts :list) t))
+                       ((string= a "--jobs") (setf (getf opts :jobs) (max 1 (int (value)))))
+                       ((string= a "--timeout") (setf (getf opts :timeout) (max 1 (int (value)))))
+                       ((uiop:string-prefix-p "-" a)
+                        (format *error-output* "ci: unknown option ~a~%~%" a) (usage *error-output*) (uiop:quit 2))
+                       (t (push a (getf opts :repos)))))))
+    (when (and (getf opts :local) (not (getf opts :fresh)))
+      (format *error-output* "ci: --local goes with --fresh DIR~%~%") (usage *error-output*) (uiop:quit 2))
+    (setf (getf opts :repos) (nreverse (getf opts :repos)))
+    opts))
+
+(defun main (args)
+  (let* ((opts (parse-args args))
+         (root (if (getf opts :fresh)
+                   (let ((d (dir (merge-pathnames (getf opts :fresh) (uiop:getcwd)))))
+                     (unless (make-fresh d (getf opts :local))
+                       (say "ci: some clones failed; not running") (uiop:quit 1))
+                     d)
+                   (uiop:pathname-parent-directory-pathname *kiln*)))
+         (kiln (sub root "kiln"))
+         (state (sub root ".ci-local"))
+         (named (getf opts :repos))
+         (repos (sort (remove-if-not (lambda (d) (and (git-p d) (probe-file (merge-pathnames "bin/test" d))
+                                                      (or (null named) (member (repo-name d) named :test #'string=))))
+                                     (uiop:subdirectories root))
+                      #'string< :key #'repo-name))
+         (missing (set-difference named (mapcar #'repo-name repos) :test #'string=))
+         (checks (or (null named) (member "kiln" named :test #'string=)))
+         (results '()))
+    (setf *kiln* kiln)
+    (when missing (say "ci: no bin/test in: ~{~a~^ ~}" missing))
+    (when (getf opts :list) (say "~{~a~%~}" (mapcar #'repo-name repos)) (uiop:quit 0))
+    (ensure-directories-exist state)
+    (say "ci: ~d repos, ~d at a time, ~ds each, on ~a; logs in ~a"
+         (length repos) (getf opts :jobs) (getf opts :timeout) *lisp* state)
+    (dolist (j (run-jobs repos state (getf opts :jobs) (getf opts :timeout)))
+      (push (list (job-name j) (job-result j)) results))
+    (dolist (m missing) (push (list m :fail) results))
+    (when checks
+      (flet ((check (name thunk)
+               (say "~%== ~a" name)
+               (let ((ok (ignore-errors (funcall thunk))))
+                 (say "~:[FAIL~;PASS~] ~a" ok name)
+                 (push (list name (if ok :pass :fail)) results))))
+        (check "repos-lock-covers" #'check-lock-covers)
+        (if (probe-file (merge-pathnames ".ci-fresh-local" root))
+            (push (list "repos-lock-pinned" :skip "a --local workspace: local commits, not the pins") results)
+            (check "repos-lock-pinned" (lambda () (check-lock-pinned root))))
+        (check "seed-dash" #'check-seed-dash)
+        (if (getf opts :full)
+            (check "mac-turnkey" (lambda () (check-mac-turnkey root state)))
+            (push (list "mac-turnkey" :skip "the fresh-Mac build and a desktop; --full") results))))
+    (setf results (nreverse results))
+    (let ((failed (remove-if-not (lambda (r) (member (second r) '(:fail :timeout))) results)))
+      (with-open-file (s (merge-pathnames "last-run.txt" state) :direction :output :if-exists :supersede)
+        (multiple-value-bind (sec min hour day month year) (get-decoded-time)
+          (format s "ci ~d-~2,'0d-~2,'0d ~2,'0d:~2,'0d:~2,'0d~%" year month day hour min sec))
+        (loop for (name result why) in results
+              do (format s "~a ~(~a~)~@[ (~a)~]~%" name result why)))
+      (say "~%summary: ~d passed, ~d failed, ~d skipped"
+           (count :pass results :key #'second) (length failed) (count :skip results :key #'second))
+      (loop for (name result why) in results
+            unless (eq result :pass) do (say "  ~(~a~) ~a~@[ -- ~a~]" result name why))
+      (say "record: ~alast-run.txt" state)
+      (if failed 1 0))))
+
+(uiop:quit (main (uiop:command-line-arguments)))

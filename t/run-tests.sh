@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# run-tests.sh — everything that can be checked without building an image.
-#
-# The image gate (.github/workflows/image.yml) is the end-to-end proof and takes the
-# better part of an hour.  This is the other half: the decisions kiln makes BEFORE
-# anything starts — which config it read, which ports it derived, which flags it
-# believed — none of which need a container, a display or a network, and all of which
-# have shipped broken at least once.
+# run-tests.sh — the decisions kiln makes BEFORE anything starts: which config it read,
+# which ports it derived, which flags it believed, what it clones.  None of them need a
+# display or a network, and all of them have shipped broken at least once.  The
+# end-to-end proof is the fresh-Mac check, `bin/ci --full` (CI runs Linux only).
 #
 #   t/run-tests.sh
 set -uo pipefail
@@ -19,9 +16,9 @@ for f in bin/kiln; do
   if bash -n "$ROOT/$f" 2>/dev/null; then printf '  ok   %s parses (bash)\n' "$f"
   else printf '  FAIL %s\n' "$f"; bash -n "$ROOT/$f"; rc=1; fi
 done
-# entrypoint.sh runs as /bin/sh — dash on Debian — so bashisms in it are a runtime
-# failure inside the image and invisible here unless it is checked as sh.
-for f in boot/entrypoint.sh boot/seed.sh; do
+# seed.sh runs as /bin/sh (`kiln build' says sh, and on Debian that is dash), so a bashism
+# in it is a runtime failure invisible here unless it is checked as sh.
+for f in boot/seed.sh; do
   [ -f "$ROOT/$f" ] || continue
   if sh -n "$ROOT/$f" 2>/dev/null; then printf '  ok   %s parses (sh, not bash)\n' "$f"
   else printf '  FAIL %s\n' "$f"; sh -n "$ROOT/$f"; rc=1; fi
@@ -66,20 +63,15 @@ sh "$HERE/config-test.sh" || rc=1
 group "a second desktop collides with the first on nothing"
 bash "$HERE/ports-test.sh" || rc=1
 
-group "--extra-ca reaches the engine as a secret, and only then"
-bash "$HERE/extra-ca-args.sh" || rc=1
-
 group "--extra-ca: which bundle a fetch trusts, and what clone-org trusts and reports"
 bash "$HERE/extra-ca-trust.sh" || rc=1
 
-group "--https-proxy: what reaches the engine, and where clone-org sends the clones"
+group "HTTPS_PROXY: where clone-org sends the clones"
 bash "$HERE/https-proxy.sh" || rc=1
 
 group "kiln sync: what it clones, moves, and leaves alone"
 bash "$HERE/sync-test.sh" || rc=1
 
-# one-test and ops-test moved to vessel with one.lisp and ops.lisp (vessel/test/):
-# what goes into an image is vessel's, and so are its tests.
 
 printf '\n'
 [ "$rc" = 0 ] && printf '\033[32mall green\033[0m\n' || printf '\033[31mFAILURES\033[0m\n'

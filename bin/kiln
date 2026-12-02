@@ -1,45 +1,30 @@
 #!/usr/bin/env bash
-# kiln — build and run the modus-lisp desktop image.
+# kiln — build and run the modus-lisp desktop, on this machine.
 #
-# Speaks to whichever container engine is present: Apple's `container` (the
-# default on Apple silicon), docker, or podman.  Force one with KILN_ENGINE.
+# There was a container image too (kiln run / container / vnc / ...); it was dropped on
+# 2026-12-01.  The desktop runs here, on this machine's SBCL, from the checkouts in place.
 #
 
-#   kiln run              start the desktop, print the VNC address
-#   kiln web              open the browser client (the default surface)
-#   kiln config           ssh in with your own key and configure the box (menuconfig)
 #   kiln desktop          the works, here: a window, a terminal, voice and ears
 #   kiln build [DIR]      set THIS machine up: fetch the workspace, dump a core
-#   kiln container [--extra-ca=PATH] [--https-proxy=URL]
-#                         build the container image instead (first run: coffee);
-#                         PATH is a PEM of CAs to trust beyond the system bundle,
-#                         for a network that intercepts TLS; URL is an http://
-#                         proxy that tunnels with CONNECT, for one with no direct route
-#   kiln local            run on THIS machine, no container (no isolation either)
+#   kiln local            run the desktop on THIS machine (--view, --vnc, --control, ...)
 #   kiln bundle [--zip]   pack the sources + a launcher into a movable folder
-#   kiln view             a NATIVE window onto the desktop (glass-sdl)
-#   kiln vnc              ALSO publish RFB and open a VNC client (off by default)
-#   kiln stop             stop and remove the container
-#   kiln status           engine, image, container, ports
-#   kiln logs [-f]        container logs
-#   kiln shell            a bash prompt inside the running desktop
-#   kiln repl             an SBCL repl with the whole world already loaded
-#   kiln eval '(form)'    evaluate a form in the RUNNING desktop, live
-#   kiln modus            modus-lisp's OWN Lisp, hosted — a REPL or --script
-#   kiln modus-rfb PORT   glass's RFB SERVER, on modus, on a port you name
+#   kiln eval '(form)'    evaluate a form in the RUNNING desktop (kiln local --control)
+#   kiln sessions         the sessions on this machine, and which are running
 #   kiln image TARGET ... an attestable bare-metal modus image + core (x64-uefi | zero2w)
 #   kiln ios [sim|device] the iPhone app: glass on the phone's screen (built here)
 #   kiln android          the Android app: the same, as an APK (built here)
-#   kiln test             glass's RFB self-test, in a throwaway container
+#   kiln mac ...          the Mac app: modus in a native window, running the desk
+#   kiln t420 --sd-image=OUT.img   the desk on a PC (ThinkPad T420): a disk to boot
 #   kiln profiles         saved flag sets: kiln local ... --save-profile=NAME
 #   kiln speech           voices and recognizers: what is here, and fetch more
 #   kiln lock             refresh repos.lock from the org's live refs
 #   kiln sync [DIR]       every org repo beside kiln: clone what is missing,
 #                         fast-forward what is safe to (--locked: only repos.lock's)
-#   kiln clean            remove the container and the image
+#   kiln windows          on a Windows PC: build modus.exe with modus, install vessel's apps
+#                         (Hello 3D, Storybook, chirp) in the Start menu
 #
-# Env: KILN_ENGINE, KILN_IMAGE, KILN_NAME, KILN_DNS, KILN_HEAP,
-#      GLASS_DISPLAY, GLASS_APPS, GLASS_VOICE, GLASS_EARS.
+# Env: KILN_HEAP, GLASS_DISPLAY, GLASS_APPS, GLASS_VOICE, GLASS_EARS.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -57,38 +42,6 @@ CTRL_PORT=$((4008 + DISPLAY_N))
 # collides on two of its five ports is not a second desktop.  The offsets are chosen
 # so display 1 keeps the numbers it has always had: 8765 and 2222.
 GW_PORT=${GW_PORT:-$((8764 + DISPLAY_N))}
-# Two SBCLs share this container on the web path (desktop + gateway), and the
-# engine's default is 1 GB.
-KILN_MEM=${KILN_MEM:-4G}
-# SBCL'S HEAP MUST BE SMALLER THAN THE CONTAINER, and it was exactly equal: -m 4G with
-# --dynamic-space-size 4096.  The heap is not the process — the runtime, the mapped core,
-# every thread's stack and the /tmp tmpfs (256M, and tmpfs pages count against the same
-# limit) all sit on top of it.  Crossing the line does not signal anything in Lisp: the
-# kernel kills the process, and the log simply stops mid-sentence.  Which is what it did.
-#
-# A gigabyte of headroom was the first answer and it was not enough: 3072 in a 4 GiB box
-# still died, because gencgc does not hand freed pages back — RSS is the high-water mark of
-# what was ever touched, not what is live.  A heap allowed to touch 3 GiB eventually does,
-# and then the runtime and the tmpfs no longer fit beside it.  (Measured: killed at
-# anon-rss 4077128 kB, status 137, with 131 MB actually live.)
-#
-# So the heap gets at most HALF the container.  Even fully touched it leaves as much again
-# for the core, the stacks, the tmpfs and the encoders — the ceiling stops being reachable
-# rather than being merely further away.  SBCL scales its GC thresholds off this number too
-# (nursery = heap/12, per-generation = heap/100), so a smaller heap also collects more
-# often and touches less in the first place.  KILN_HEAP still wins if somebody has a number
-# in mind.
-if [[ -z ${KILN_HEAP:-} ]]; then
-  _mem_mb=${KILN_MEM%[gG]}
-  if [[ $_mem_mb != "$KILN_MEM" ]]; then _mem_mb=$(( _mem_mb * 1024 ));
-  else _mem_mb=${KILN_MEM%[mM]}; fi
-  if [[ $_mem_mb =~ ^[0-9]+$ ]]; then
-    if (( _mem_mb >= 512 )); then KILN_HEAP=$(( _mem_mb / 2 )); fi
-    # Below 512M the default is left alone: that is not a small desktop, it is a
-    # misconfiguration, and silently halving it would hide which one it is.
-  fi
-  unset _mem_mb
-fi
 SSH_PORT=${KILN_SSH_PORT:-$((2221 + DISPLAY_N))}
 # Everything that must outlive an image rebuild: the box's SSH host key, the keys
 # allowed to configure it, and the .config the TUI writes.
@@ -97,7 +50,6 @@ KILN_ETC=${KILN_ETC:-$HOME/.kiln}
 # every interface, which is what the gateway and the ssh control plane were doing
 # unconditionally — while the README said "only the screen is published", the
 # screen being in fact the one that is conditional.  Loopback unless KILN_EXPOSE.
-if [[ -n ${KILN_EXPOSE:-} ]]; then PUBLISH_ON=""; else PUBLISH_ON="127.0.0.1:"; fi
 # Where the sibling checkouts live when running WITHOUT a container.  kiln sits
 # among them, so its parent is the default.
 KILN_ROOT=${KILN_ROOT:-$(cd -- "$ROOT/.." && pwd)}
@@ -132,300 +84,24 @@ have_sbcl() { [[ -n $KILN_SBCL && -x $KILN_SBCL ]]; }
 # friends still find a running desktop.
 local_core_path() { echo "$KILN_ETC/modus.core.sbcl-$(sbcl_version)"; }
 
-# ------------------------------------------------------------------- engine
-
-detect_engine() {
-  if [[ -n ${KILN_ENGINE:-} ]]; then echo "$KILN_ENGINE"; return; fi
-  # Apple's container is preferred on macOS: it is the native VM story here.
-  if [[ $(uname -s) == Darwin ]] && command -v container >/dev/null; then
-    echo container; return
-  fi
-  for e in docker podman container; do
-    command -v "$e" >/dev/null && { echo "$e"; return; }
-  done
-  die "no container engine found (install Apple container, docker, or podman)"
-}
-
-# LAZILY, and only for the commands that actually need a container.  This ran at
-# top level, so `kiln local' and `kiln bundle' — the two commands whose entire
-# purpose is not needing a container — died with "no container engine found" on
-# any machine without docker or podman.  KILN_ENGINE=none did not help either:
-# the PATH check below it rejected that too.  So the documented container-free
-# path could not run on a container-free host, which is the only kind of host
-# that needs it.
-ENGINE=""
-need_engine() {
-  [[ -n $ENGINE ]] && return 0
-  ENGINE=$(detect_engine) || exit 1
-  command -v "$ENGINE" >/dev/null || die "engine '$ENGINE' is not on PATH"
-}
-
-# Apple's container needs its system service up, and says so rather than
-# starting itself.  Starting it for the user is the whole point of a driver.
-ensure_engine_up() {
-  need_engine
-  [[ $ENGINE == container ]] || return 0
-  if ! container ls >/dev/null 2>&1; then
-    note "starting the container system service"
-    container system start >/dev/null 2>&1 \
-      || die "could not start the container service — try: container system start"
-  fi
-}
-
-# A fresh Apple container install has no guest kernel, and there is no way to
-# ASK whether one is configured — `container system kernel` only has `set`.  So
-# this is reactive: run the command, and if it failed for exactly that reason,
-# install the kernel once and try again.  One download per machine, and the
-# difference between `kiln container` working and `kiln container` sending you to a
-# manual page.
-with_kernel() {
-  local log rc
-  log=$(mktemp); rc=0
-  "$@" 2>&1 | tee "$log" || rc=${PIPESTATUS[0]}
-  if grep -q "kernel not configured" "$log"; then
-    rm -f "$log"
-    note "no guest kernel configured — installing the recommended one (one time)"
-    container system kernel set --recommended \
-      || die "could not install a kernel — try: container system kernel set --recommended"
-    note "retrying"
-    "$@"
-    return
-  fi
-  rm -f "$log"
-  return "$rc"
-}
-
-# THE FENCES.  Applied to every container this driver starts, which is the whole
-# point: a hardening flag you have to remember is a hardening flag you do not
-# have.  There was a `kiln agent' that turned these on for one subcommand; the
-# desktop ran privileged the rest of the time, so the default was "no fence" and
-# the default is what runs.
+# ---- running on this machine ---------------------------------------------------
 #
-# What they are NOT is a network boundary.  A container here can reach the LAN --
-# verified: an otherwise fenced container opened 445 on another host on this
-# subnet.  For an image that carries an agent, the thing that matters is that
-# everything it reads reaches the inference provider in the next request, and the
-# LAN is full of readable things.  So this list fences the FILESYSTEM and the
-# privileges, and the network is a separate problem that wants a separate answer
-# (cl-transport can make egress Tor-only; that is not wired up here yet).
-#
-# Engines disagree about the spelling, and Apple's `container' has neither
-# --security-opt nor --pids-limit.  Asking it costs one help invocation.
-FENCE_ARGS=()
-fences_computed=""
-set_fence_args() {
-  [[ -n $fences_computed ]] && return 0
-  fences_computed=1
-  local help; help=$("$ENGINE" run --help 2>&1)
-  FENCE_ARGS=(--user 1000:1000)
-  grep -q -- "--cap-drop"      <<<"$help" && FENCE_ARGS+=(--cap-drop ALL)
-  grep -q -- "--security-opt"  <<<"$help" && FENCE_ARGS+=(--security-opt no-new-privileges)
-  grep -q -- "--pids-limit"    <<<"$help" && FENCE_ARGS+=(--pids-limit 512)
-  # A read-only rootfs needs somewhere to write, and the image sends fasls to
-  # /tmp precisely so this is the only hole it needs.
-  if [[ -z ${KILN_WRITABLE:-} ]] && grep -q -- "--read-only" <<<"$help"; then
-    FENCE_ARGS+=(--read-only)
-    # "path:options" is DOCKER's spelling.  Apple's container takes a bare PATH, and
-    # given the docker form it does not complain -- it mounts a tmpfs at a directory
-    # literally named "/tmp:rw,size=256m" and leaves the real /tmp on the read-only
-    # rootfs.  Every fence flag still reads as applied, and the container still boots;
-    # what breaks is the first process that tries to write a fasl, which is a long way
-    # from the flag that caused it.
-    if grep -q -- "--tmpfs" <<<"$help"; then
-      if [[ $ENGINE == container ]]; then FENCE_ARGS+=(--tmpfs /tmp)
-      else FENCE_ARGS+=(--tmpfs /tmp:rw,size=256m); fi
-    fi
-  fi
-}
-
-# Apple's guests are handed the vmnet gateway as their resolver, and on a good
-# number of Macs it does not answer — apt, the seed fetch and Quicklisp all die
-# with "Temporary failure resolving".  So pass an explicit one.
-#
-# The host's own resolver is used when a guest could actually reach it, which on
-# macOS is often false: a Mac running mDNSResponder or a VPN client advertises a
-# loopback address, and 127.x means something different inside the VM.  In that
-# case fall back to a public resolver.  KILN_DNS overrides the lot.
-DNS_ARGS=()
-set_dns_args() {
-  [[ $ENGINE == container ]] || return 0
-  local ns=${KILN_DNS:-}
-  if [[ -z $ns ]]; then
-    ns=$(scutil --dns 2>/dev/null | awk '/nameserver\[0\]/ {print $3; exit}' || true)
-    [[ -z $ns || $ns == 127.* ]] && ns=1.1.1.1
-  fi
-  DNS_ARGS=(--dns "$ns")
-}
-
-running() { ensure_engine_up; "$ENGINE" ls 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx "$NAME"; }
-exists()  { ensure_engine_up; "$ENGINE" ls --all 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx "$NAME"; }
-
-# ------------------------------------------------------------------ actions
-
-cmd_container() {
-  # --extra-ca=PATH: a PEM file of CAs the build trusts IN ADDITION to the system
-  # bundle, for a network that intercepts TLS.  It goes in as the build secret
-  # `extra_ca' -- mounted only into the RUNs that fetch, never written to a layer,
-  # and not installed into the image's system bundle.  Everything else is passed
-  # through to the engine unchanged.
-  local extra_ca="" proxy="" arg
-  local -a pass=()
-  while (( $# )); do
-    arg=$1; shift
-    case $arg in
-      --extra-ca=*) extra_ca=${arg#*=} ;;
-      --extra-ca)   (( $# )) || die "--extra-ca needs a PATH"; extra_ca=$1; shift ;;
-      --https-proxy=*) proxy=${arg#*=} ;;
-      --https-proxy)   (( $# )) || die "--https-proxy needs a URL"; proxy=$1; shift ;;
-      *)            pass+=("$arg") ;;
-    esac
-  done
-  local -a build_opts=()
-  if [[ -n $extra_ca ]]; then
-    [[ -s $extra_ca ]] || die "--extra-ca: $extra_ca is not a non-empty file"
-    grep -q 'BEGIN CERTIFICATE' "$extra_ca" || die "--extra-ca: $extra_ca holds no PEM certificate"
-    extra_ca=$(cd "$(dirname "$extra_ca")" && pwd)/$(basename "$extra_ca")
-    build_opts=(--secret "id=extra_ca,src=$extra_ca")
-    note "extra CA: $extra_ca — this build's fetches trust it; the image's system bundle does not change"
-  fi
-  # --https-proxy=http://[user:pass@]host:port: a proxy that tunnels with CONNECT, for a
-  # network with no direct route out.  It goes in as docker's PREDEFINED proxy build
-  # args, which every RUN sees as its environment and which are kept out of the image's
-  # history -- curl honours them, and clone-org routes the clones through cl-transport.
-  # The URL can hold credentials, so nothing here prints it whole.
-  if [[ -n $proxy ]]; then
-    [[ $proxy =~ ^http://([^/@]*@)?([^/@:]+):([0-9]+)/?$ ]] \
-      || die "--https-proxy: expected http://[user:pass@]host:port (the proxy is spoken to in plain HTTP)"
-    build_opts+=(--build-arg "HTTPS_PROXY=$proxy" --build-arg "https_proxy=$proxy")
-    note "https proxy: ${BASH_REMATCH[2]}:${BASH_REMATCH[3]}${BASH_REMATCH[1]:+ (with credentials, not shown)}"
-  fi
-
-  ensure_engine_up
-  note "building $IMAGE with $ENGINE (this compiles McCLIM once; expect several minutes)"
-  set_dns_args
-  if [[ $ENGINE == container ]]; then
-    with_kernel container build ${DNS_ARGS[@]+"${DNS_ARGS[@]}"} ${build_opts[@]+"${build_opts[@]}"} \
-      -t "$IMAGE" ${pass[@]+"${pass[@]}"} "$ROOT"
-  else
-    # BuildKit, because the Dockerfile's RUN --mount needs it, and not every docker
-    # install defaults to it.  podman and buildah take the variable as is.
-    DOCKER_BUILDKIT=1 "$ENGINE" build ${build_opts[@]+"${build_opts[@]}"} -t "$IMAGE" ${pass[@]+"${pass[@]}"} "$ROOT"
-  fi
-  note "built $IMAGE"
-}
-
-# MODE is the entrypoint command.  "web" — the desktop plus the browser gateway —
-# is the default, because the gateway is the surface that can actually be
-# authenticated.  "desktop" is VNC only.
-MODE=${MODE:-web}
-
-cmd_run() {
-  ensure_engine_up
-  running && { note "already running"; cmd_address; return; }
-  exists  && "$ENGINE" rm "$NAME" >/dev/null 2>&1 || true
-  note "starting the desktop"
-  set_dns_args
-  set_fence_args
-  "$ENGINE" run -d --name "$NAME" ${DNS_ARGS[@]+"${DNS_ARGS[@]}"} \
-    "${FENCE_ARGS[@]}" \
-    -e GLASS_DISPLAY="$DISPLAY_N" \
-    ${KILN_HEAP:+-e KILN_HEAP="$KILN_HEAP"} \
-    ${GLASS_APPS:+-e GLASS_APPS="$GLASS_APPS"} \
-    ${GLASS_VOICE:+-e GLASS_VOICE="$GLASS_VOICE"} \
-    ${GLASS_EARS:+-e GLASS_EARS="$GLASS_EARS"} \
-    -m "$KILN_MEM" \
-    -p "$PUBLISH_ON$GW_PORT:$GW_PORT" \
-    -p "$PUBLISH_ON$SSH_PORT:$SSH_PORT" \
-    -v "$KILN_ETC:/etc/kiln" \
-    ${KILN_MOUNT_REPOS:+$(mount_repo_args)} \
-    ${KILN_MOUNT_BOOT:+-v "$ROOT/boot:/kiln/boot"} \
-    ${KILN_DEV_CACHE:+--tmpfs /home/kiln/.cache} \
-    -e KILN_SSH_PORT="$SSH_PORT" \
-    ${KILN_GC_SECONDS:+-e KILN_GC_SECONDS="$KILN_GC_SECONDS"} \
-    ${KILN_VNC:+-p "$PUBLISH_ON$VNC_PORT:$VNC_PORT"} \
-    ${KILN_VNC:+-e KILN_VNC="$KILN_VNC"} \
-    ${KILN_VNC:+-e GLASS_BIND=0.0.0.0} \
-    ${KILN_RESUME:+-e KILN_RESUME="$KILN_RESUME"} \
-    ${KILN_NOSTR:+-e KILN_NOSTR="$KILN_NOSTR"} \
-    ${TURN_ICE:+-e TURN_ICE="$TURN_ICE"} \
-    "$@" "$IMAGE" "$MODE" >/dev/null
-  # The desktop compiles nothing at startup, but the RFB listener still needs a
-  # moment; polling beats a fixed sleep.
-  for _ in $(seq 1 40); do
-    host_reachable && break
-    sleep 0.25
-  done
-  cmd_address
-}
-
-host_reachable() {
-  # A VNC client connects to whatever the engine published; check that.
-  #
-  # NOT bash's /dev/tcp: macOS ships bash 3.2 built without net-redirections, so
-  # there it fails on every port, open or not — a check that always says "no" is
-  # worse than no check.  nc is present on macOS and on the distros this runs on.
-  #
-  # And not a bare connect test either: Apple's container publishes ports through
-  # a host-side proxy that ACCEPTS before anything inside is listening, so `nc -z`
-  # reports success against a dead port.  RFB servers announce themselves first
-  # ("RFB 003.008\n"), so reading the banner is what actually proves a server.
-  [[ $(nc -w 3 127.0.0.1 "$VNC_PORT" 2>/dev/null | head -c 3) == RFB ]]
-}
-
-cmd_address() {
-  local ip=""
-  if [[ $ENGINE == container ]]; then
-    ip=$(container inspect "$NAME" 2>/dev/null \
-         | grep -oE '"(address|ipv4)"[^,]*' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
-  fi
-
-  # Only the screen is published.  glass binds the session audio and the control
-  # socket to loopback inside the container, so they are reached from in there —
-  # `kiln eval` does exactly that.
-  # WHICH SESSION.  The name is minted inside the image, so it is read back out of the
-  # log rather than known here -- the same reason `kiln local --detach' waits for it.
-  local sess
-  sess=$("$ENGINE" logs "$NAME" 2>&1 | grep -m1 -E "^@@ session " | sed 's/^@@ session //' || true)
-  [[ -n ${sess:-} ]] && note "session  $sess"
-  note "browser  http://localhost:$GW_PORT/"
-  if [[ -n ${KILN_VNC:-} ]]; then
-    note "VNC      vnc://127.0.0.1:$VNC_PORT  (exposed by request)"
-  else
-    note "VNC      not published — container-local only (kiln vnc to expose)"
-  fi
-  note "config   kiln config    (ssh, your own key)"
-  note "control  kiln eval '(glass:perf-report)'"
-  note "audio    container-local on $AUDIO_PORT (glass binds it to loopback)"
-}
-
-# The browser path: noVNC over a WebRTC data channel, served from the container.
-#
-# No TLS, no certificate, no signalling relay and no TURN — because the port is
-# published to the HOST'S LOOPBACK, and http://localhost is a secure context.
-# Verified in Safari: isSecureContext, RTCPeerConnection, data channels and even
-# getUserMedia all pass there.  The Nostr gateway beside this one solves a
-# different problem — reaching a box that ISN'T the machine you are sitting at.
-# ---- running on this machine, no container ---------------------------------
-#
-# The container buys isolation: the desktop's terminal is a root shell in a
-# throwaway filesystem, and the ports it opens are the engine's to publish. None
-# of that is true here -- `kiln local' is your user, your files, your ports. What
-# it buys instead is that there is nothing to reason about: one SBCL process you
-# can see in ps, reading the checkouts in place, so an edit is live on the next
-# start with no image to rebuild.
+# `kiln local' is your user, your files, your ports: no isolation.  What it buys is that
+# there is nothing to reason about: one SBCL process you can see in ps, reading the
+# checkouts in place, so an edit is live on the next start with nothing to rebuild.
 
 host_prereqs() {
   have_sbcl || die "no sbcl on PATH (or KILN_SBCL is not executable).
-  kiln local runs on this machine's Lisp.  brew install sbcl, or use kiln run."
+  kiln local runs on this machine's Lisp.  brew install sbcl."
   [[ -f $HOME/quicklisp/setup.lisp ]] || die "no Quicklisp at ~/quicklisp.
-  The desktop needs McCLIM, which comes from Quicklisp.  Install it from
-  https://beta.quicklisp.org/quicklisp.lisp, or use kiln run."
+  The core takes a few third-party systems (chipz, jzon) from Quicklisp.  Install it from
+  https://beta.quicklisp.org/quicklisp.lisp."
   [[ -d $KILN_ROOT/glass ]] || die "no checkouts at $KILN_ROOT.
   kiln local reads the sibling repos in place.  Fetch them:  kiln setup
   (or point KILN_ROOT at an existing workspace, or unpack a bundle.)"
 }
 
-# The core is what makes a start instant rather than a minute of McCLIM. Built
+# The core is what makes a start instant rather than a minute of compiling. Built
 # once per machine, and only when missing -- editing a repo does NOT invalidate
 # it, because ASDF still loads changed systems over the top on the next start.
 # `kiln local --rebuild' is the button for when you want it re-dumped anyway.
@@ -450,7 +126,7 @@ ensure_local_core() {
   if [[ -f $core && -z ${KILN_REBUILD:-} ]]; then
     note "core is stale (build recipe changed) — rebuilding"
   else
-    note "building a core for this machine (McCLIM takes a few minutes)"
+    note "building a core for this machine (a few minutes, once)"
   fi
   KILN_SOURCE_TREE="$KILN_ROOT" KILN_CORE="$core" \
     sbcl --dynamic-space-size 4096 --script "$ROOT/boot/build.lisp" || die "core build failed"
@@ -653,17 +329,9 @@ cmd_speech() {
 
 # ---- set this machine up ------------------------------------------------------------
 #
-# BUILD MEANS THIS MACHINE, and CONTAINER means the image.  It was the other way round, and
-# the name misled the person who wrote it: `kiln build' produced an image, which is not what
-# build means anywhere else, and the container was the thing that had no name of its own.
-#
-# The steps are the same either way — seed five repos as tarballs, let cairn (a git client in
-# Common Lisp) clone the other 33, then dump a core with the whole world in it.  Same
-# repos.lock, same pinning, same boot/build.lisp.  The only question is where they land, and
-# that is exactly what the two names now say.
-#
-#     kiln build      -> this machine   then  kiln local --view
-#     kiln container  -> an image       then  kiln vnc
+# Seed five repos as tarballs, let cairn (a git client in Common Lisp) clone the rest at
+# repos.lock's pins, then dump a core with the whole world in it (boot/build.lisp).  Then
+# `kiln local --view' (or `kiln desktop').
 #
 # `kiln local' needed all three of those things and had no way to ask for any of them: it
 # read the sibling repos in place, and nothing put them there.  The error said "point
@@ -676,10 +344,10 @@ cmd_speech() {
 cmd_build() {
   have_sbcl || die "no sbcl on PATH (or KILN_SBCL is not executable).
   This runs on this machine's Lisp: cairn to clone, SBCL to build the core.
-  brew install sbcl, or use kiln container instead."
+  brew install sbcl."
   [[ -f $HOME/quicklisp/setup.lisp ]] || die "no Quicklisp at ~/quicklisp.
-  The desktop needs McCLIM, which comes from Quicklisp.  Install it from
-  https://beta.quicklisp.org/quicklisp.lisp, or use kiln container instead."
+  The core takes a few third-party systems (chipz, jzon) from Quicklisp.  Install it from
+  https://beta.quicklisp.org/quicklisp.lisp."
 
   local dest=${1:-$KILN_ROOT} seed
   seed=${KILN_SEED:-$KILN_STATE/seed}
@@ -702,7 +370,7 @@ cmd_build() {
 
   # ...and the core, which is the other half of what `kiln container' does inside the image.
   # ENSURE_LOCAL_CORE is the same one `kiln local' would reach for; calling it here means a
-  # first start is instant instead of a surprise minute of McCLIM.
+  # first start is instant instead of a surprise minute of compiling.
   KILN_ROOT="$dest" ensure_local_core
   note "core      $(local_core_path)"
   note "done      kiln local --view"
@@ -806,9 +474,9 @@ cmd_desktop() {
   # A LISP LISTENER, NOT A HOST SHELL.  `terminal' is a pty on the machine underneath, which is
   # the one thing on this desktop that is not part of the environment it is a desktop FOR: it
   # answers `ls', not `(room)', and nothing you type into it can see the image it is running in.
-  # :clim-listener is already in the core (boot/build.lisp), so this costs nothing to start and
-  # is the same window minus the detour through bash.
-  local -a args=(--view --apps=clim-listener::listener --control --speaker=on --mic=auto)
+  # glass/wm's Lisp listener (glass/repl) is already in the core (boot/build.lisp), so this costs
+  # nothing to start and is the same window minus the detour through bash.
+  local -a args=(--view --apps=Lisp --control --speaker=on --mic=auto)
   local voice="" ears="" vd sd
   vd=$(chord_voice_dir); sd=$(stave_model_dir)
 
@@ -976,7 +644,7 @@ cmd_local() {
       --resume)     KILN_RESUME=${val:-1} ;;
       --control)    control=${val:-auto} ;;
       --audio)      audio=${val:-auto} ;;
-      --apps)       apps=${val:?--apps=clim-listener::listener,...} ;;
+      --apps)       apps=${val:?--apps=Lisp,Files,...} ;;
       --size)       size=${val:?--size=WxH} ;;
       --wallpaper)  wallpaper=${val:?--wallpaper=PATH} ;;
       --voice)      voice=${val:?--voice=PATH-to-graph} ;;
@@ -1089,6 +757,12 @@ cmd_local() {
     printf '(load "%s/src/debugger.lisp")\n' "$VESSEL"
     printf '(kiln-install-debugger)\n\n'
 
+    # THE DESKTOP'S SHARED PIECES -- glass/wm and the systems its menu offers, the control
+    # wire, a window's name -- from vessel's wm-desktop.lisp, which the container's
+    # serve-desktop.lisp loads too, so the two desktops cannot drift.
+    printf '(load "%s/src/wm-desktop.lisp")\n' "$VESSEL"
+    printf '(defparameter *kiln-wm-audio* nil)\n\n'
+
     [[ -n $size || -n $wallpaper || -n $vnc || -n $vnc_sock || -n $view ]] &&
       printf '(setf glass:*desktop-name* "modus-lisp :: glass desktop :%s")\n\n' "$display"
 
@@ -1109,13 +783,13 @@ cmd_local() {
       if [[ $control == auto ]]; then
         # A SOCKET FILE, not a port.  This is an unauthenticated EVAL: whoever
         # reaches it runs Lisp in this image.  0600 and SO_PEERCRED beat loopback.
-        printf '(clim-glass:start-control-socket :path (glass:socket-path "kiln-%s.control"))\n' "$display"
+        printf '(kiln-start-control-socket :path (glass:socket-path "kiln-%s.control"))\n' "$display"
         printf '(format t "~&kiln: control  ~a~%%" (glass:socket-path "kiln-%s.control"))\n\n' "$display"
       elif [[ $control == /* ]]; then
-        printf '(clim-glass:start-control-socket :path "%s")\n' "$control"
+        printf '(kiln-start-control-socket :path "%s")\n' "$control"
         printf '(format t "~&kiln: control  %s~%%")\n\n' "$control"
       else
-        printf '(clim-glass:start-control-socket :port %s)\n' "$control"
+        printf '(kiln-start-control-socket :port %s)\n' "$control"
         printf '(format t "~&kiln: control  127.0.0.1:%s (unauthenticated eval)~%%")\n\n' "$control"
       fi
     fi
@@ -1123,41 +797,49 @@ cmd_local() {
     if [[ -n $audio ]]; then
       local ap=${audio}; [[ $ap == auto ]] && ap=$((5910 + display))
       # AUDIO FOLLOWS THE SCREEN, because the gateway makes it follow the screen.  GLASS-ENDPOINT
-      # derives the other three endpoints from where the desktop is: a PORT gives port+10/+11 on
-      # the same host, a PATH gives the siblings beside it -- kiln-5.rfb -> kiln-5.audio/.mic.  So
-      # a socket-file desktop whose mixer listens on TCP is a mixer nobody can reach: the gateway
-      # spends the session retrying a kiln-N.audio that was never created, reporting "silence until
-      # it answers", and the desktop has no voice and no ear.  That is exactly what it did.
-      #
-      # AND THE MIC, which was simply never started.  The mix is only half of it: the ear -- what
-      # dictation and anything else listening actually reads -- lives behind kiln-N.mic, and the
-      # gateway CONNECTS there to deliver the phone's microphone.  Without it the phone's audio
-      # arrives at the box and is dropped on the floor one hop short of the thing waiting for it.
+      # derives the other endpoints from where the desktop is: a PORT gives port+10/+11 on the
+      # same host, a PATH gives the siblings beside it -- kiln-5.rfb -> kiln-5.audio/.mic.
+      local abase=""
       if [[ -n $vnc_sock ]]; then
-        local abase; if [[ $vnc_sock == auto ]]; then
-          abase="(glass:socket-path \"kiln-$display.rfb\")"
+        if [[ $vnc_sock == auto ]]; then abase="(glass:socket-path \"kiln-$display.rfb\")"
+        else abase="\"$vnc_sock\""; fi
+      fi
+      # THE SOUND IS THE SCREEN'S when there is one: glass/wm mixes what its windows play and
+      # serves it itself (START-WM's AUDIO-PORT / AUDIO-PATH), and that mixer becomes glass's
+      # session mixer.  Starting glass's own first would leave the windows playing into a
+      # mixer nobody listens to.  With no screen, glass's session mixer as before.
+      if [[ -n $view || -n $vnc || -n $vnc_sock ]]; then
+        if [[ -n $abase ]]; then
+          printf '(setf *kiln-wm-audio* (list :audio-path (glass:socket-sibling %s "audio")))\n' "$abase"
+          printf '(format t "~&kiln: audio    ~a~%%" (getf *kiln-wm-audio* :audio-path))\n'
         else
-          abase="\"$vnc_sock\""
+          printf '(setf *kiln-wm-audio* (list :audio-port %s))\n' "$ap"
+          printf '(format t "~&kiln: audio    %s:%s~%%")\n' "$addr" "$ap"
         fi
+      elif [[ -n $abase ]]; then
         printf '(let ((start (find-symbol "START-SESSION-AUDIO" :glass))\n'
-        printf '      (ear   (find-symbol "START-SESSION-MIC" :glass))\n'
-        printf '      (apath (glass:socket-sibling %s "audio"))\n' "$abase"
-        printf '      (mpath (glass:socket-sibling %s "mic")))\n' "$abase"
+        printf '      (apath (glass:socket-sibling %s "audio")))\n' "$abase"
         printf '  (if (and start (fboundp start))\n'
         printf '      (progn (funcall start :path apath)\n'
         printf '             (format t "~&kiln: audio    ~a~%%" apath))\n'
-        printf '      (format t "~&kiln: audio    unavailable (:glass/audio-stream not loaded)~%%"))\n'
+        printf '      (format t "~&kiln: audio    unavailable (:glass/audio-stream not loaded)~%%")))\n'
+      else
+        printf '(let ((start (find-symbol "START-SESSION-AUDIO" :glass)))\n'
+        printf '  (if (and start (fboundp start))\n'
+        printf '      (progn (funcall start :port %s :address "%s")\n' "$ap" "$addr"
+        printf '             (format t "~&kiln: audio    %s:%s~%%"))\n' "$addr" "$ap"
+        printf '      (format t "~&kiln: audio    unavailable (:glass/audio-stream not loaded)~%%")))\n'
+      fi
+      # ...and the way back in, the peer's microphone, beside it.
+      if [[ -n $abase ]]; then
+        printf '(let ((ear (find-symbol "START-SESSION-MIC" :glass))\n'
+        printf '      (mpath (glass:socket-sibling %s "mic")))\n' "$abase"
         printf '  (if (and ear (fboundp ear))\n'
         printf '      (progn (funcall ear :path mpath)\n'
         printf '             (format t "~&kiln: mic      ~a~%%" mpath))\n'
         printf '      (format t "~&kiln: mic      unavailable (:glass/mic-stream not loaded)~%%")))\n\n'
       else
-        printf '(let ((start (find-symbol "START-SESSION-AUDIO" :glass))\n'
-        printf '      (ear   (find-symbol "START-SESSION-MIC" :glass)))\n'
-        printf '  (if (and start (fboundp start))\n'
-        printf '      (progn (funcall start :port %s :address "%s")\n' "$ap" "$addr"
-        printf '             (format t "~&kiln: audio    %s:%s~%%"))\n' "$addr" "$ap"
-        printf '      (format t "~&kiln: audio    unavailable (:glass/audio-stream not loaded)~%%"))\n'
+        printf '(let ((ear (find-symbol "START-SESSION-MIC" :glass)))\n'
         printf '  (if (and ear (fboundp ear))\n'
         printf '      (progn (funcall ear :port %s :address "%s")\n' "$((ap + 1))" "$addr"
         printf '             (format t "~&kiln: mic      %s:%s~%%"))\n' "$addr" "$((ap + 1))"
@@ -1165,8 +847,6 @@ cmd_local() {
       fi
     fi
 
-    # THE VOICE IS OPT-IN TOO.  glass used to switch it on merely because a model
-    # file happened to be on the disk, which is a capability arriving by accident.
     [[ -n $voice ]] && {
       printf '(let ((var (find-symbol "*SPEECH-VOICE*" :glass)))\n'
       printf '  (when (and var (boundp var))\n'
@@ -1397,7 +1077,7 @@ cmd_local() {
     fi
 
     # SSH IS A SERVER, and starting one should never be a side effect of starting a
-    # desktop — one.lisp said exactly that and this carries it.  KILN_SSHD_EMBEDDED
+    # desktop.  KILN_SSHD_EMBEDDED
     # stops sshd.lisp self-starting, and more to the point stops its "refusing to
     # start" path calling QUIT on the whole image over a missing key file.
     [[ -n $sshd ]] && {
@@ -1418,79 +1098,66 @@ cmd_local() {
 
     # ---- the screen, LAST, because whatever draws it keeps the main thread ----
     #
-    # --view is the one-image shape: the desktop composites into a framebuffer and SDL
-    # puts that framebuffer on your screen, in this process, with NO WIRE AT ALL.  No
-    # port, no socket file, no RFB handshake, no encode/decode -- the viewer reads the
-    # pixels where they already are.  RUN-WM is the same thing with a listener bolted
-    # into the middle of it, which is worth having when the viewer is elsewhere and is
-    # pure ceremony when it is not.
+    # glass's window manager, glass/wm (glass.wm:START-WM / SERVE-WM).  The McCLIM desktop this
+    # used to start was removed from glass on 2026-11-25 and lives in glass-mcclim.
+    local w=1280 h=800
+    [[ -n $size ]] && { w=${size%%x*}; h=${size##*x}; }
+    if [[ -n $wallpaper && ( -n $view || -n $vnc || -n $vnc_sock ) ]]; then
+      printf '(format t "~&kiln: wallpaper ignored -- glass/wm draws its own background~%%")\n'
+    fi
     #
-    # Two threads and not two processes: SDL owns the main thread because Cocoa insists
-    # on it, so the compositor gets the background one.
+    # --view: a window on this screen, in this process.  SDL owns the main thread because
+    # Cocoa insists on it, so the window manager's listener gets a background one.  The window
+    # reads the screen over a 0600 socket file in glass's runtime directory: glass-sdl's
+    # wire-free path attaches to a McCLIM seat (CLIM-GLASS:ATTACH-SEAT-LOCAL), and glass/wm has
+    # no equivalent yet.  What that costs until it does: the window's edge does not resize the
+    # desktop, it scales the picture.  Sound plays in-process either way -- glass/wm's mixer is
+    # glass's session mixer, which is what the window plays.
+    #
+    # THE DENSITY IS ASKED BEFORE THE SESSION IS MADE, not after the window opens: a viewer
+    # only learns its display's scale when it has a window, and by then the first windows
+    # have been laid out.  DISPLAY-SCALE measures with a 1x1 hidden window and throws it away.
     if [[ -n $view ]]; then
       [[ -d $KILN_ROOT/glass-sdl ]] || die "--view needs glass-sdl at $KILN_ROOT/glass-sdl"
-      local w=1280 h=800
-      [[ -n $size ]] && { w=${size%%x*}; h=${size##*x}; }
       printf '(handler-bind ((warning (function muffle-warning)))\n'
       printf '  (let ((*standard-output* (make-broadcast-stream)))\n'
       printf '    (asdf:load-system :glass-sdl)))\n\n'
-      # THE DENSITY IS ASKED BEFORE THE SESSION IS MADE, not after the window opens.  A
-      # viewer only learns its display's scale when it has a window, and by then the apps
-      # below have already been spawned at whatever ppem they were handed -- a terminal
-      # booted at 1x with sharp chrome around small text.  DISPLAY-SCALE measures with a
-      # 1x1 hidden window and throws it away, so the session is built knowing.  An
-      # ordinary display answers 1 and nothing changes.
       printf '(let* ((scale (glass-sdl:display-scale))\n'
-      printf '       (p (clim-glass:make-wm-session :width (round (* %s scale))\n' "$w"
-      printf '                                      :height (round (* %s scale))\n' "$h"
-      printf '                                      :scale scale'
-      [[ -n $wallpaper ]] && printf ' :background "%s" :background-mode :cover' "$wallpaper"
-      printf ')))\n'
-      printf '  (clim-glass:start-wm-session p (list'
-      local a; local IFS=,
-      for a in $apps; do
-        [[ -z $a ]] && continue
-        if [[ $a == terminal ]]; then printf ' (list :terminal :cols 80 :rows 24 :ppem 14)'
-        else printf ' (list (let ((*package* (find-package :clim-glass))) (read-from-string "%s")))' "$a"; fi
-      done
-      unset IFS
-      printf '))\n'
-      printf '  (sb-thread:make-thread (lambda () (clim-glass:run-wm-loop p)) :name "kiln-wm")\n'
-      printf '  (format t "~&kiln: window   one image, no wire~%%")\n'
-      printf '  (finish-output)\n'
-      # CLOSING THE WINDOW ENDS THE SESSION.  VIEW returns when the window closes, and
-      # without this the image would sit there with a compositor thread still running and
-      # a REPL on stdin — a desktop nobody can see, still holding its session lock.  The
-      # window IS the desktop in this mode, so closing it is not "detach", it is "stop".
-      printf '  (unwind-protect (glass-sdl:view :seat (clim-glass:port-seat p)\n'
-      printf '                                  :mic :%s :audio %s)\n' \
-             "$mic" "$([[ $speaker == on ]] && echo t || echo nil)"
-      printf '    (format t "~&kiln: window closed — stopping ~a~%%" *kiln-session-name*)\n'
+      printf '       (path (glass:socket-path "kiln-%s.view.rfb")))\n' "$display"
+      printf '  (multiple-value-bind (listener network compositor)\n'
+      printf '      (apply (function glass.wm:start-wm) %s\n' "$((5900 + display))"
+      printf '             :rfb-path path :address "%s"\n' "$addr"
+      printf '             :width (round (* %s scale)) :height (round (* %s scale))\n' "$w" "$h"
+      printf '             :density (max 1 (round scale))\n'
+      printf '             :apps (glass.wm:wm-available-apps)\n'
+      printf '             :open (kiln-wm-labels "%s")\n' "$apps"
+      printf '             *kiln-wm-audio*)\n'
+      printf '    (declare (ignore network compositor))\n'
+      printf '    (sb-thread:make-thread (lambda () (glass-repl:run-listener listener)) :name "kiln-wm-listener")\n'
+      printf '    (format t "~&kiln: window   one image; the screen on ~a~%%" path)\n'
       printf '    (finish-output)\n'
-      printf '    ;; EXIT runs the exit hooks, which is what puts the session lock back.\n'
-      printf '    (sb-ext:exit :code 0)))\n'
+      # CLOSING THE WINDOW ENDS THE SESSION.  The window IS the desktop in this mode, so
+      # closing it is not "detach", it is "stop" -- and EXIT runs the exit hooks, which is
+      # what puts the session lock back.
+      printf '    (unwind-protect (glass-sdl:view :host (format nil "unix:~a" path)\n'
+      printf '                                    :mic :%s :audio %s)\n' \
+             "$mic" "$([[ $speaker == on ]] && echo t || echo nil)"
+      printf '      (format t "~&kiln: window closed — stopping ~a~%%" *kiln-session-name*)\n'
+      printf '      (finish-output)\n'
+      printf '      (sb-ext:exit :code 0))))\n'
     elif [[ -n $vnc || -n $vnc_sock ]]; then
-      local w=1280 h=800
-      [[ -n $size ]] && { w=${size%%x*}; h=${size##*x}; }
-      printf '(clim-glass:run-wm\n  (list'
-      local a; local IFS=,
-      for a in $apps; do
-        [[ -z $a ]] && continue
-        if [[ $a == terminal ]]; then printf ' (list :terminal :cols 80 :rows 24 :ppem 14)'
-        else printf ' (list (let ((*package* (find-package :clim-glass))) (read-from-string "%s")))' "$a"; fi
-      done
-      unset IFS
-      printf ')\n  :width %s :height %s\n' "$w" "$h"
-      [[ -n $wallpaper ]] && printf '  :background "%s" :background-mode :cover\n' "$wallpaper"
+      # A SOCKET FILE's port is only the session's name for it (START-WM's RFB-PATH).
+      local vp=$((5900 + display))
+      [[ -z $vnc_sock && $vnc != auto ]] && vp=$vnc
+      printf '(apply (function glass.wm:serve-wm) %s\n' "$vp"
+      printf '       :width %s :height %s :address "%s"\n' "$w" "$h" "$addr"
+      printf '       :apps (glass.wm:wm-available-apps)\n'
+      printf '       :open (kiln-wm-labels "%s")\n' "$apps"
       if [[ -n $vnc_sock ]]; then
-        local sp=$vnc_sock
-        [[ $sp == auto ]] && printf '  :kind :rfb-unix :path (glass:socket-path "kiln-%s.rfb")\n' "$display" \
-                          || printf '  :kind :rfb-unix :path "%s"\n' "$sp"
-      else
-        local vp=$vnc; [[ $vp == auto ]] && vp=$((5900 + display))
-        printf '  :port %s :address "%s"\n' "$vp" "$addr"
+        [[ $vnc_sock == auto ]] && printf '       :rfb-path (glass:socket-path "kiln-%s.rfb")\n' "$display" \
+                                || printf '       :rfb-path "%s"\n' "$vnc_sock"
       fi
-      printf '  )\n'
+      printf '       *kiln-wm-audio*)\n'
     else
       # Nothing blocking was asked for.  If services are running, park; if not,
       # fall off the end into the REPL, which is the whole point of the default.
@@ -1504,26 +1171,26 @@ cmd_local() {
     fi
   } > "$boot"
 
-  # nostr is an RFB CLIENT of this desktop, so it needs a wire to reach it.  --view is
-  # a desktop with NO wire, which is its whole point -- so it cannot carry nostr, and
-  # saying so here beats a gateway that starts and then cannot find a screen.
+  # nostr is an RFB CLIENT of this desktop, so it needs a wire to reach it.  --view keeps
+  # its screen to the window (a socket file only the window opens), so it cannot carry
+  # nostr, and saying so here beats a gateway that starts and then cannot find a screen.
   [[ -n $rfb && -z $nostr ]] && die "--rfb is a screen for the nostr gateway: add --nostr"
   [[ -n $rfb && ( -n $vnc || -n $vnc_sock || -n $view ) ]] &&
     die "--rfb is somebody else's screen: it does not go with --vnc, --vnc-socket or --view"
   if [[ -n $nostr && -z $vnc && -z $vnc_sock && -z $rfb ]]; then
-    die "--nostr needs a wire to the screen: add --vnc-socket (or --vnc). --view has none by design."
+    die "--nostr needs a wire to the screen: add --vnc-socket (or --vnc). --view keeps its screen to the window."
   fi
 
   if [[ -z $vnc && -z $vnc_sock && -z $view && -z $control && -z $audio && -z $gateway && -z $nostr && -z $sshd && -z $rfb ]]; then
     note "nothing enabled — the image and a REPL on stdin/stdout"
     note "ask for something:  --view  --vnc  --vnc-socket  --control  --audio"
     note "                    --gateway  --nostr"
-    note "                    --apps=clim-listener::listener  --size=WxH  --wallpaper=P"
+    note "                    --apps=Lisp,Files  --size=WxH"
     exec_local "" "$display" "$addr" "" ""
   fi
 
   if [[ -n $view ]]; then
-    note "desktop :$display — one image, no container, no wire: a window on this screen"
+    note "desktop :$display — one image, no container: a window on this screen"
   elif [[ -n $vnc || -n $vnc_sock ]]; then
     note "desktop :$display — one image, no container, no isolation"
   elif [[ -n $rfb ]]; then
@@ -1537,7 +1204,7 @@ cmd_local() {
 
 local_usage() {
   cat >&2 <<'USAGE'
-kiln local [flags] — run the desktop on this machine, no container.
+kiln local [flags] — run the desktop on this machine.
 
   Nothing is enabled by default.  A bare `kiln local' is the core and a REPL on
   stdin/stdout: every capability below is something you ask for by name, and the
@@ -1548,8 +1215,8 @@ kiln local [flags] — run the desktop on this machine, no container.
   --vnc-socket[=PATH]  serve the screen on a UNIX socket instead (no port)
   --control[=PORT|PATH] eval control socket; bare gives a 0600 socket file
   --audio[=PORT]       session audio mixer
-  --apps=LIST          startup windows: McCLIM frame classes, e.g.
-                       clim-listener::listener.  `terminal' is still accepted and
+  --apps=LIST          startup windows, by their menu labels: Lisp, Files, Browser,
+                       Media, ...  `terminal' (or Terminal) is still accepted and
                        is a pty on the HOST -- outside the image, and outside
                        everything the rest of this desktop can see
   --size=WxH           screen size (default 1280x800)
@@ -1578,7 +1245,7 @@ kiln local [flags] — run the desktop on this machine, no container.
 
                        Needs a wire to the screen (--vnc-socket or --vnc), because the
                        gateway is an RFB client of it.  Two cautions, both real: `kiln
-                       local' has none of the container's isolation, and a session is
+                       local' has no isolation (it is your user), and a session is
                        an identity — two of them on one npub is the thing --resume
                        exists to avoid.
   --rfb=HOST:PORT      with --nostr: the screen is an RFB server this image did not start
@@ -1607,10 +1274,8 @@ exec_local() {
                 --dynamic-space-size "${KILN_HEAP_ASKED:-4096}")
   [[ -n $boot ]] && cmd+=(--load "$boot")
 
-  # DETACHED, because a desktop is not a command you are waiting on.  `kiln run' has
-  # always been detached — the engine does it — and `kiln local' blocked the terminal
-  # that started it, which is a difference between the two paths and not between the
-  # two desktops.
+  # DETACHED, because a desktop is not a command you are waiting on: --detach starts it,
+  # logs to session-N.log, and gives the terminal back.
   if [[ -n ${DETACH:-} ]]; then
     local log="$KILN_STATE/session-$display.log"
     : > "$log"
@@ -1623,8 +1288,8 @@ exec_local() {
     # failed.
     local i
     for i in $(seq 1 60); do
-      # Either spelling: one.lisp (the container boot) says "@@ session", the boot file
-      # generated here says "kiln: session".  Matching only one meant a session that had
+      # Either spelling: the boot file generated here says "kiln: session"; "@@ session" was
+      # the container's, and an old boot file may still say it.  Matching only one meant a session that had
       # already named itself was reported as still starting.
       if grep -qE "^(@@|kiln:) session " "$log" 2>/dev/null; then
         grep -m1 -E "^(@@|kiln:) session " "$log" | sed 's/^@@ /kiln: /'
@@ -1681,7 +1346,7 @@ cmd_bundle() {
 # kiln-run — start the desktop from this bundle, on this machine's SBCL.
 #
 # No container: this is your user and your ports.  The first run builds a core
-# (McCLIM takes a few minutes); after that it starts in about a second.
+# (a few minutes); after that it starts in about a second.
 set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$HERE/repos
@@ -1693,15 +1358,15 @@ SBCL=${KILN_SBCL:-$(command -v sbcl || true)}
 # A core only runs under the SBCL that dumped it, so it is keyed by version.
 CORE=$CORE.sbcl-$("$SBCL" --version | awk '{print $2}' | tr -c 'A-Za-z0-9.\n' '-')
 [ -f "$HOME/quicklisp/setup.lisp" ] || {
-  echo "kiln: needs Quicklisp at ~/quicklisp (the desktop uses McCLIM)" >&2; exit 1; }
+  echo "kiln: needs Quicklisp at ~/quicklisp (the core takes chipz and jzon from it)" >&2; exit 1; }
 
 if [ ! -f "$CORE" ]; then
-  echo "kiln: building the core, once — McCLIM takes a few minutes" >&2
+  echo "kiln: building the core, once — a few minutes" >&2
   KILN_SOURCE_TREE="$ROOT" KILN_CORE="$CORE"     "$SBCL" --dynamic-space-size 4096 --script "$HERE/boot/build.lisp"
 fi
 
 echo "kiln: desktop :$DISPLAY_N  ->  vnc://127.0.0.1:$((5900 + DISPLAY_N))" >&2
-exec "$SBCL" --core "$CORE" --control-stack-size 256 --dynamic-space-size "${KILN_HEAP:-4096}"      --load "$ROOT/glass/backend/inspect/serve-desktop.lisp"
+exec "$SBCL" --core "$CORE" --control-stack-size 256 --dynamic-space-size "${KILN_HEAP:-4096}"      --load "$ROOT/vessel/src/serve-desktop.lisp"
 LAUNCH
   chmod +x "$out/kiln-run"
 
@@ -1711,10 +1376,10 @@ The modus-lisp desktop, as a folder.
     ./kiln-run                 vnc://127.0.0.1:5901
     GLASS_DISPLAY=3 ./kiln-run  ... on 5903 instead
 
-Needs SBCL and a Quicklisp at ~/quicklisp (McCLIM comes from there).  The first
+Needs SBCL and a Quicklisp at ~/quicklisp (for chipz and jzon).  The first
 run compiles and dumps modus.core beside this file; later runs reuse it.
 
-This is NOT the container.  It is your user, your files and your ports, and the
+It is your user, your files and your ports, and the
 desktop's terminal is a shell as you.  What you get instead is that there is
 nothing between you and the process: the sources are right here in repos/, and
 editing one is live on the next start.
@@ -1732,198 +1397,7 @@ RM
   fi
 }
 
-# The box's identity and the keys allowed to configure it.  Generated on the
-# HOST, with ssh-keygen, and mounted in — so the container never has to invent a
-# credential, the host key is stable across rebuilds (known_hosts stays quiet),
-# and you can read exactly what is trusted with cat.
-# KILN_MOUNT_REPOS="conch glass" bind-mounts those local checkouts over the
-# image's cloned copies, so uncommitted work can be tested without a push and a
-# repin.  Development only — the image alone is no longer self-contained.
-# KILN_MOUNT_BOOT=1 does the same for kiln's own boot files (entrypoint.sh and the
-# scripts it sources), which are COPYed into the image rather than cloned -- so
-# without it, changing how the image BOOTS costs a full rebuild to try once.  The Lisp
-# the image runs (one.lisp, sshd.lisp, config.lisp ...) is vessel's: KILN_MOUNT_REPOS=vessel.
-#
-# Either of those means SOURCE NEWER THAN THE CORE, so ASDF recompiles it -- and the
-# rootfs is read-only, including the fasl cache under $HOME.  KILN_DEV_CACHE=1 puts a
-# tmpfs there so the recompile has somewhere to land.
-#
-# It is a tmpfs OVER THE DEFAULT PATH rather than a redirect (ASDF_OUTPUT_TRANSLATIONS)
-# on purpose.  Re-pointing ASDF's output at boot makes every fasl in the saved core
-# look missing, so it rebuilds systems the image already has LOADED -- and recompiling
-# a struct that live code is holding instances of is fatal: "attempt to redefine the
-# STRUCTURE-OBJECT class 3BZ::CONTEXT-BOXES incompatibly".  Keep the path, add the
-# writability.
-mount_repo_args() {
-  local args=() repo
-  for repo in $KILN_MOUNT_REPOS; do
-    args+=(-v "$ROOT/../$repo:/opt/modus-lisp/$repo")
-  done
-  printf '%s\n' "${args[@]}"
-}
 
-ensure_etc() {
-  mkdir -p "$KILN_ETC"
-  chmod 700 "$KILN_ETC"
-  if [[ ! -f $KILN_ETC/host_ed25519 ]]; then
-    note "generating the box's SSH host key (once)"
-    ssh-keygen -q -t ed25519 -N '' -C "kiln-box" -f "$KILN_ETC/host_ed25519"
-  fi
-  if [[ ! -s $KILN_ETC/authorized_keys ]]; then
-    local pub=${KILN_AUTHORIZED_KEY:-}
-    if [[ -z $pub ]]; then
-      # conch verifies ssh-ed25519 only, so an RSA key here would be accepted by
-      # the file and rejected at login — better to say so now.
-      for cand in "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/id_ecdsa.pub" "$HOME/.ssh/id_rsa.pub"; do
-        [[ -f $cand ]] && { pub=$(cat "$cand"); break; }
-      done
-    fi
-    [[ -n $pub ]] || die "no ssh public key found.
-  kiln authenticates its config TUI with YOUR key, and needs one to trust.
-  Make one:            ssh-keygen -t ed25519
-  or name one:         KILN_AUTHORIZED_KEY=\"\$(cat some_key.pub)\" kiln config"
-    [[ $pub == ssh-ed25519* ]] || die "kiln needs an ssh-ed25519 key (conch verifies only that type).
-  Found: ${pub%% *}.  Make one with:  ssh-keygen -t ed25519"
-    printf '%s\n' "$pub" > "$KILN_ETC/authorized_keys"
-    chmod 600 "$KILN_ETC/authorized_keys"
-    note "trusting $(printf '%s' "$pub" | awk '{print $3}')"
-  fi
-}
-
-# Configure the box the way you would configure a kernel: ssh in with the key you
-# already have, and get a menuconfig.
-cmd_config() {
-  ensure_etc
-  running || cmd_run
-  # The control plane comes up beside the desktop; give it a moment on first boot.
-  # Read the banner, do not merely connect: Apple's published-port proxy accepts
-  # before anything inside is listening, so a bare `nc -z` says yes to a dead
-  # port and ssh then dies with "Connection reset by peer".  SSH servers speak
-  # first ("SSH-2.0-..."), which is a real liveness test.
-  local up=""
-  for _ in $(seq 1 90); do
-    if [[ $(nc -w 2 127.0.0.1 "$SSH_PORT" 2>/dev/null | head -c 4) == SSH- ]]; then
-      up=1; break
-    fi
-    sleep 1
-  done
-  [[ -n $up ]] || die "the SSH control plane never came up on $SSH_PORT (kiln logs)"
-  note "connecting to the config TUI"
-  # A pty is the point (it is a full-screen TUI), and the host key is kiln's own,
-  # kept in $KILN_ETC — checked against a known_hosts file of its own so it never
-  # argues with your real one.
-  exec ssh -t -p "$SSH_PORT" \
-       -i "${KILN_SSH_KEY:-$HOME/.ssh/id_ed25519}" \
-       -o UserKnownHostsFile="$KILN_ETC/known_hosts" \
-       -o StrictHostKeyChecking=accept-new \
-       -o LogLevel=ERROR \
-       kiln@127.0.0.1
-}
-
-# A native window onto the desktop — no browser, no VNC client.
-#
-# glass-sdl is the one FFI in the workspace, and this is where it belongs: glass
-# is a framebuffer and an RFB server in Common Lisp, but putting its pixels on a
-# screen means asking somebody else's window server, and on a hosted OS that is
-# always C.  Runs HERE, on your machine, against the desktop wherever it is.
-cmd_view() {
-  command -v sbcl >/dev/null || die "kiln view needs sbcl on this machine"
-  [[ -d $KILN_ROOT/glass-sdl ]] || die "no glass-sdl at $KILN_ROOT/glass-sdl"
-  KILN_VNC=1; export KILN_VNC
-  if running && ! [[ $(nc -w 2 127.0.0.1 "$VNC_PORT" 2>/dev/null | head -c 3) == RFB ]]; then
-    note "restarting to publish $VNC_PORT"
-    cmd_stop >/dev/null
-  fi
-  running || cmd_run
-  for _ in $(seq 1 90); do
-    [[ $(nc -w 2 127.0.0.1 "$VNC_PORT" 2>/dev/null | head -c 3) == RFB ]] && break
-    sleep 1
-  done
-  note "opening a native window on 127.0.0.1:$VNC_PORT"
-  exec sbcl --dynamic-space-size 2048 --disable-debugger --non-interactive \
-    --eval "(require :asdf)" \
-    --eval "(asdf:initialize-source-registry '(:source-registry (:tree #p\"$KILN_ROOT/\") (:exclude \"vendor\" \"deps\") :inherit-configuration))" \
-    --eval "(handler-bind ((warning (function muffle-warning))) (let ((*standard-output* (make-broadcast-stream))) (asdf:load-system :glass-sdl)))" \
-    --eval "(glass-sdl:view :host \"127.0.0.1\" :port $VNC_PORT)"
-}
-
-cmd_web() {
-  KILN_WEB=1 MODE=web
-  export KILN_WEB
-  running || cmd_run
-  local url="http://localhost:$GW_PORT/"
-  note "opening $url"
-  [[ $(uname -s) == Darwin ]] && open "$url" || note "point a browser at $url"
-}
-
-# ...and the screen must bind the container's OWN interface for a published port to
-# reach it.  glass binds 127.0.0.1 by default, correctly -- but a published port
-# arrives on eth0, so forwarding to a loopback-bound server delivers to nothing, and
-# Apple's proxy accepts first so the viewer sees an open port and an empty stream.
-# 0.0.0.0 is every interface OF THE CONTAINER, which is not the LAN: the host side is
-# still published to 127.0.0.1 unless KILN_EXPOSE says otherwise.
-#
-# RFB is NOT published by default.  The desktop does not even LISTEN on a port by
-# default now -- the screen is a socket file, and KILN_VNC is what puts it back on
-# 5900+N, which is why the variable has to reach the container and not merely open a
-# hole in front of it.  Publishing without it forwards to nothing, and Apple's port
-# proxy accepts anyway, so the viewer connects and reads no banner at all. This
-# turns it on, and it is a real widening: RFB's own auth is DES over a password
-# truncated to eight characters, so the honest posture is off unless asked for.
-cmd_vnc() {
-  KILN_VNC=1; export KILN_VNC
-  if running && ! nc -z -w2 127.0.0.1 "$VNC_PORT" 2>/dev/null; then
-    note "restarting to publish $VNC_PORT"
-    cmd_stop >/dev/null
-  fi
-  running || cmd_run
-  local url="vnc://127.0.0.1:$VNC_PORT"
-  if [[ $(uname -s) == Darwin ]]; then
-    note "opening $url"; open "$url"
-  else
-    note "point a VNC client at $url"
-  fi
-}
-
-cmd_stop() {
-  ensure_engine_up
-  running && { "$ENGINE" stop "$NAME" >/dev/null 2>&1 || true; note "stopped"; }
-  exists  && { "$ENGINE" rm "$NAME"   >/dev/null 2>&1 || true; note "removed"; }
-  true
-}
-
-# Apple's CLI spells this `image list`; docker and podman spell it `images`.
-image_built() {
-  local out
-  if [[ $ENGINE == container ]]; then
-    out=$(container image list 2>/dev/null)
-  else
-    out=$("$ENGINE" images 2>/dev/null)
-  fi
-  grep -q "${IMAGE%%:*}" <<<"$out"
-}
-
-cmd_status() {
-  ensure_engine_up
-  printf 'engine     %s\n' "$ENGINE"
-  printf 'image      %s%s\n' "$IMAGE" \
-    "$(image_built && echo '  (built)' || echo '  (not built — run: kiln container)')"
-  printf 'container  %s  %s\n' "$NAME" "$(running && echo running || { exists && echo stopped || echo absent; })"
-  printf 'display    :%s  vnc %s  audio %s  control %s\n' "$DISPLAY_N" "$VNC_PORT" "$AUDIO_PORT" "$CTRL_PORT"
-}
-
-cmd_logs()  { ensure_engine_up; "$ENGINE" logs "$@" "$NAME"; }
-cmd_shell() { running || die "not running (kiln run)"; "$ENGINE" exec -ti "$NAME" /bin/bash; }
-cmd_repl()  { running || die "not running (kiln run)"; "$ENGINE" exec -ti "$NAME" /kiln/boot/entrypoint.sh repl; }
-
-# Evaluate in the LIVE desktop through its control socket — the running image,
-# not a fresh one, so you can read perf and poke at a desktop mid-session.
-#
-# Runs INSIDE the container rather than over a published port, because glass
-# binds the control socket to 127.0.0.1 (as it should — it is an unauthenticated
-# eval socket).  Loopback inside a container is not loopback outside it, so
-# publishing 4009 would expose nothing and forward nowhere.  bash's /dev/tcp
-# does the talking, which saves installing a netcat just for this.
 # The control socket a LOCAL session opened, if it has one.
 #
 # READ OUT OF THE SESSION'S OWN LOG rather than recomputed.  The path comes from
@@ -1954,11 +1428,7 @@ cmd_eval() {
     return
   fi
 
-  running || die "no desktop to talk to — none running locally (kiln desktop) and no container (kiln run)"
-  "$ENGINE" exec "$NAME" bash -c '
-      exec 3<>/dev/tcp/127.0.0.1/'"$CTRL_PORT"' || exit 1
-      printf "%s\n" "$1" >&3
-      timeout 10 cat <&3' _ "$1"
+  die "no desktop to talk to: none running here with --control (kiln desktop, or kiln local --control)"
 }
 
 # The sessions on this machine, and which of them are running.  A session IS its
@@ -1976,53 +1446,6 @@ cmd_sessions() {
        --eval "(load \"$VESSEL/src/session.lisp\")" \
        --eval '(progn (funcall (read-from-string "kiln-session-report") *standard-output*) (sb-ext:exit))' \
     2>/dev/null | sed 's/^@@ //'
-}
-
-cmd_test() { ensure_engine_up; set_dns_args; "$ENGINE" run --rm ${DNS_ARGS[@]+"${DNS_ARGS[@]}"} "$IMAGE" test; }
-
-cmd_modus() {
-  # modus-lisp's own Lisp, in the image, as an ordinary process.  Nothing is
-  # mounted unless --work names it: running a REPL in a container is the same
-  # argument as running anything else in one, and modus needs no host directory
-  # to be useful.  The fences come from SET_FENCE_ARGS like every other container
-  # here — they are the default now, not something a subcommand turns on.
-  local work=""
-  while [[ $# -gt 0 ]]; do
-    local arg=$1 val=""
-    [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
-    case $arg in
-      --work) work=${val:?--work=DIR} ;;
-      --)     shift; break ;;
-      -h|--help)
-        cat >&2 <<'USAGE'
-kiln modus [--work=DIR] [-- args…] — modus's own hosted Lisp, in the image.
-
-  A REPL on stdin/stdout by default; SBCL-faithful flags pass straight through
-  (--script FILE, --eval FORM, --load FILE, --non-interactive, --quit).
-
-  --work=DIR   the one host directory it can see (default: none at all)
-
-  NOT the desktop: that is mcclim-glass, and modus has no McCLIM.  For glass's
-  RFB server on modus — which now loads, threads and listens — see
-  `kiln modus-rfb PORT'.
-USAGE
-        return 0 ;;
-      *) break ;;
-    esac
-    shift
-  done
-  ensure_engine_up
-  set_dns_args
-  set_fence_args
-  local -a mounts=()
-  if [[ -n $work ]]; then
-    [[ -d $work ]] || die "no such directory: $work"
-    work=$(cd -- "$work" && pwd)
-    mounts=(-v "$work:/work" -w /work)
-    note "workspace  $work"
-  fi
-  "$ENGINE" run --rm -it ${DNS_ARGS[@]+"${DNS_ARGS[@]}"} "${FENCE_ARGS[@]}" \
-    ${mounts[@]+"${mounts[@]}"} "$IMAGE" modus "$@"
 }
 
 cmd_image() {
@@ -3638,74 +3061,304 @@ EOF
   fi
 }
 
-cmd_modus_rfb() {
-  # glass's RFB server, running on MODUS instead of on SBCL, in the image.
+cmd_t420() {
+  # THE DESK ON A PC, bare-metal modus on 32-bit x86: the ThinkPad T420 first.  One disk image
+  # (a USB stick or an SD card behind a USB reader; any BIOS, or a UEFI machine's CSM, boots
+  # it) that starts straight into the desk -- vessel/src/app.lisp's desk over
+  # vessel/src/t420.lisp, the VBE framebuffer, the PS/2 keyboard and the TrackPoint/touchpad.
   #
-  # THE PORT IS AN ARGUMENT AND HAS NO DEFAULT, and that is the whole posture of
-  # this command: a server that listens is a thing you ASK for, on a number you
-  # name.  It is published to the host's LOOPBACK only — the same PUBLISH_ON the
-  # rest of this script uses, so KILN_EXPOSE is the one deliberate widening and
-  # it is the same one deliberate widening everywhere else.
-  #
-  # 5900-5920 is where a real desktop lives on a developer's box, so this REFUSES
-  # that range rather than fighting `kiln run' for a port.
-  local port="" work="" size=""
+  # How, as `kiln zero --sd-image' does it for the Pi: build modus's bare i386 image from the
+  # modus checkout (networking built in, not started), boot it under QEMU with SAVELATER, have
+  # it fetch the desk system from here over QEMU's user network and install it (one ASDF system,
+  # 16 KB pieces each checked against an FNV-1a manifest), set the core's restart hook to the
+  # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
+  # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
+  local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
     case $arg in
-      --work) work=${val:?--work=DIR} ;;
-      --size) size=${val:?--size=WxH} ;;
-      --)     shift; break ;;
+      --sd-image|--image) out_img=${val:?--sd-image=OUT.img} ;;
+      --workspace) workspace=1 ;;
+      --port) port=${val:?--port=N} ;;
+      --keep) keep=1 ;;
+      --log-lba) log_lba=${val:?--log-lba=SECTOR} ;;
+      --x64) x64=1 ;;
       -h|--help)
         cat >&2 <<'USAGE'
-kiln modus-rfb PORT [--size=WxH] [--work=DIR] — glass's RFB server, on modus.
+kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64]
+  — the desk on a PC with a BIOS (or a UEFI machine's CSM), 32-bit bare-metal modus:
+    write OUT.img to a USB stick or SD card and boot it.  Built and tested on a ThinkPad T420.
 
-  PORT         required, no default, published on 127.0.0.1 only.
-               5900-5920 is refused: that is where the SBCL desktop lives.
-  --size=WxH   framebuffer size (default 1024x768)
-  --work=DIR   the one host directory it can see (default: none at all)
+  --sd-image=OUT.img  the disk to write (dd if=OUT.img of=/dev/sdX bs=4M conv=fsync)
+  --workspace         build from the sibling checkouts as they are (for working on them).
+                      The default is every repo at repos.lock's pin under $KILN_STATE/src
+  --port=N            the port this machine serves the desk system on to the QEMU guest
+                      during the build (default 8099; QEMU's user network, nothing else sees it)
+  --keep              keep the build directory ($KILN_STATE/t420)
+  --log-lba=SECTOR    where the desk's log (4096 sectors, the command sectors 2560 in) goes
+                      (default 262144, 128 MB in: MODUS.BIN must end before it)
+  --x64               64-bit modus booted by UEFI instead: a GPT disk whose EFI System
+                      Partition holds the image (BOOTX64.EFI) and the saved core (CORE.BIN).
+                      No BIOS on the machine, so the desk drives its boot disk itself
+                      (vessel src/t420-x64.lisp).  Needs OVMF, sfdisk and mtools to build.
 
-  This is the :glass system — packages, record, framebuffer, clipboard, perf,
-  socket, rfb, zrle, over cram — loaded by modus's own compiler at start, with
-  glass's per-client reader AND sender threads on modus's threads.  It is NOT
-  the desktop (mcclim-glass needs McCLIM; modus has none), so what a viewer
-  sees is a framebuffer, not a window manager.
-
-  THE BINARY IS BAKED INTO THE IMAGE.  Editing the modus checkout changes
-  nothing until `kiln container' — the SBCL side reloads changed systems over the
-  core on every start, and modus, being a static ELF with its compiler inside
-  it, does not.
+  KILN_MODUS / KILN_VESSEL name a modus / vessel checkout to build from instead.
+  Takes ~10 minutes: the image build (~4), the install under QEMU (~5), the disk.
+  On the machine: the desk comes up ~30 s after the BIOS hands over; its Terminal window
+  evaluates Lisp.  What the console prints goes to the disk's sectors from the log LBA on
+  (the header there holds the byte count; the text follows):
+    dd if=OUT.img bs=512 skip=$((LOG+1)) count=4095 2>/dev/null | tr -d '\0'
+  It also goes to 10.0.0.1:7778 as UDP once the network is up.
 USAGE
         return 0 ;;
-      *) [[ -z $port ]] && { port=$arg; shift; continue; }; break ;;
+      *) die "kiln t420: unknown argument $arg (try --help)" ;;
     esac
     shift
   done
-  [[ -n $port ]] || die "kiln modus-rfb: needs a PORT (try --help)"
-  [[ $port =~ ^[0-9]+$ ]] || die "kiln modus-rfb: PORT must be a number"
-  (( port >= 1 && port <= 65535 )) || die "kiln modus-rfb: PORT out of range"
-  (( port >= 5900 && port <= 5920 )) &&
-    die "kiln modus-rfb: $port is inside 5900-5920, where the desktop lives — pick another"
-  local -a env=()
-  if [[ -n $size ]]; then
-    [[ $size =~ ^([0-9]+)x([0-9]+)$ ]] || die "--size wants WxH, e.g. 1280x800"
-    env=(-e "MODUS_RFB_W=${BASH_REMATCH[1]}" -e "MODUS_RFB_H=${BASH_REMATCH[2]}")
+  [[ -n $out_img ]] || die "kiln t420: --sd-image=OUT.img is required (try --help)"
+  out_img=$(realpath -m "$out_img")
+  local -a miss=(); local c
+  have_sbcl || miss+=("sbcl")
+  for c in git python3 qemu-system-i386 as ld cc; do command -v "$c" >/dev/null 2>&1 || miss+=("$c"); done
+  if [[ $x64 == 1 ]]; then
+    for c in qemu-system-x86_64 mformat mcopy; do command -v "$c" >/dev/null 2>&1 || miss+=("$c"); done
+    [[ -x /sbin/sfdisk ]] || miss+=("sfdisk")
+    [[ -f ${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE.fd} ]] || miss+=("OVMF (ovmf)")
   fi
-  ensure_engine_up
-  set_dns_args
-  set_fence_args
-  local -a mounts=()
-  if [[ -n $work ]]; then
-    [[ -d $work ]] || die "no such directory: $work"
-    work=$(cd -- "$work" && pwd)
-    mounts=(-v "$work:/work" -w /work)
-    note "workspace  $work"
+  [[ ${#miss[@]} -eq 0 ]] || die "kiln t420: missing ${miss[*]}.
+  Debian/Ubuntu:  sudo apt install sbcl git python3 qemu-system-x86 binutils gcc"
+  if [[ $workspace == 0 ]]; then
+    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel modus --) || exit 1
+    note "t420: sources at repos.lock's pins in $KILN_ROOT"
   fi
-  note "vnc://127.0.0.1:$port  (glass on modus; Ctrl-C to stop)"
-  "$ENGINE" run --rm -it ${DNS_ARGS[@]+"${DNS_ARGS[@]}"} "${FENCE_ARGS[@]}" \
-    ${env[@]+"${env[@]}"} ${mounts[@]+"${mounts[@]}"} \
-    -p "${PUBLISH_ON}${port}:${port}" "$IMAGE" modus-rfb "$port"
+  local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel} r
+  [[ -f $modus/mvm/build-i386-cl-repl.lisp ]] || die "kiln t420: no modus checkout at $modus"
+  [[ -f $vessel/src/t420.lisp ]] || die "kiln t420: $vessel has no src/t420.lisp (a vessel with the PC desk)"
+  for r in brotli-pure cram scribe glass quill reel; do
+    [[ -d $KILN_ROOT/$r/src ]] || die "kiln t420: no $r checkout at $KILN_ROOT/$r"
+  done
+  local out=$KILN_STATE/t420 sys f
+  sys=$out/t420-desk
+  rm -rf "$out"; mkdir -p "$sys/src/scribe/tables"
+
+  # THE DESK SYSTEM: kiln zero's file set, less the board's network and shell, plus the PC
+  # platform layer around app.lisp
+  for f in packages bitio tables huffman dict decompress brotli; do
+    cp "$KILN_ROOT/brotli-pure/src/$f.lisp" "$sys/src/brotli-$f.lisp"; done
+  for f in packages deflate inflate prefix lzw tar; do
+    cp "$KILN_ROOT/cram/src/$f.lisp" "$sys/src/cram-$f.lisp"; done
+  for f in packages blend font woff cmap cff var glyf raster shape otl hint match color threads; do
+    cp "$KILN_ROOT/scribe/src/$f.lisp" "$sys/src/scribe/$f.lisp"; done
+  for f in hmtx os_2 post name cmap-0 cmap-4 cmap-12; do
+    cp "$KILN_ROOT/scribe/src/tables/$f.lisp" "$sys/src/scribe/tables/$f.lisp"; done
+  cat > "$sys/src/scribe/metrics.lisp" <<'EOF'
+;;;; From scribe's src/match.lisp, which the desk leaves out.
+(in-package :scribe)
+(defun font-ascent (font) (cdr (assoc "ascent" (parse-hhea font) :test #'string=)))
+(defun font-descent (font) (cdr (assoc "descent" (parse-hhea font) :test #'string=)))
+(defun font-line-gap (font) (cdr (assoc "lineGap" (parse-hhea font) :test #'string=)))
+EOF
+  for f in packages wordlist record framebuffer text desk; do
+    cp "$KILN_ROOT/glass/src/$f.lisp" "$sys/src/glass-$f.lisp"; done
+  # THE WINDOW MANAGER: glass/wm-core (glass.wm without its server) -- vessel's app.lisp makes
+  # the desk with it wherever the image has it, as the phone's and the Mac's do
+  for f in package chrome wm rack; do
+    cp "$KILN_ROOT/glass/src/wm/$f.lisp" "$sys/src/glass-wm-$f.lisp"; done
+  # the Terminal as a terminal: glass/term's VT grid and parser, quill as its line editor,
+  # vessel's window over them (zero-term.lisp: nothing in it is the Zero's)
+  [[ -d $KILN_ROOT/quill/src ]] || die "kiln t420: no quill checkout at $KILN_ROOT/quill"
+  for f in package port keys buffer history render editor; do
+    cp "$KILN_ROOT/quill/src/$f.lisp" "$sys/src/quill-$f.lisp"; done
+  cp "$KILN_ROOT/glass/src/term.lisp" "$sys/src/glass-term.lisp"
+  cp "$vessel/src/zero-term.lisp" "$sys/src/zero-term.lisp"
+  cp "$vessel/src/t420.lisp" "$sys/src/t420.lisp"
+  cp "$vessel/src/t420-usb.lisp" "$sys/src/t420-usb.lisp"
+  cp "$vessel/src/t420-usb-disk.lisp" "$sys/src/t420-usb-disk.lisp"
+  cp "$vessel/src/t420-usb-audio.lisp" "$sys/src/t420-usb-audio.lisp"
+  cp "$vessel/src/t420-gpu.lisp" "$sys/src/t420-gpu.lisp"
+  # hardware video decode: reel's H.264 parser keeps the headers, references and output order,
+  # and the GPU's video engine decodes (t420-video.lisp); reel's own decoder rides along
+  [[ -d $KILN_ROOT/reel/src/h264 ]] || die "kiln t420: no reel checkout at $KILN_ROOT/reel"
+  cp "$KILN_ROOT/reel/src/packages.lisp" "$sys/src/reel-packages.lisp"
+  for f in bits tables scaling-tables transform8-tables params picture cavlc cabac-tables \
+           transform transform8 intra intra8 motion slice cabac deblock-tables deblock decode; do
+    cp "$KILN_ROOT/reel/src/h264/$f.lisp" "$sys/src/reel-h264-$f.lisp"; done
+  for f in tables bits headers idct motion slice decode; do
+    cp "$KILN_ROOT/reel/src/mpeg2/$f.lisp" "$sys/src/reel-mpeg2-$f.lisp"; done
+  cp "$vessel/src/t420-video.lisp" "$sys/src/t420-video.lisp"
+  cp "$vessel/src/t420-video-mpeg2.lisp" "$sys/src/t420-video-mpeg2.lisp"
+  cp "$vessel/src/t420-video-vc1.lisp" "$sys/src/t420-video-vc1.lisp"
+  cp "$vessel/src/t420-settings.lisp" "$sys/src/t420-settings.lisp"
+  cp "$vessel/src/app.lisp" "$sys/src/app.lisp"
+  cp "$vessel/src/t420-desk.lisp" "$sys/src/t420-desk.lisp"
+  # --x64: the UEFI platform layer, LAST (it replaces i386 calls of t420.lisp and t420-desk.lisp)
+  [[ $x64 == 1 ]] && cp "$vessel/src/t420-x64.lisp" "$sys/src/t420-x64.lisp"
+  cat > "$sys/t420-desk.asd" <<'EOF'
+;;;; kiln t420's desk, as ONE system in load order (the image installs one tarball).
+(asdf:defsystem :t420-desk
+  :serial t
+  :components
+  ((:module "src" :serial t
+    :components
+    ((:file "brotli-packages") (:file "brotli-bitio") (:file "brotli-tables")
+     (:file "brotli-huffman") (:file "brotli-dict") (:file "brotli-decompress")
+     (:file "brotli-brotli")
+     (:file "cram-packages") (:file "cram-deflate") (:file "cram-inflate")
+     (:file "cram-prefix") (:file "cram-lzw") (:file "cram-tar")
+     (:module "scribe" :serial t
+      :components ((:file "packages") (:file "blend") (:file "font") (:file "woff")
+                   (:file "tables/hmtx") (:file "tables/os_2") (:file "tables/post")
+                   (:file "tables/name") (:file "cmap") (:file "tables/cmap-0")
+                   (:file "tables/cmap-4") (:file "tables/cmap-12") (:file "cff")
+                   (:file "var") (:file "glyf") (:file "raster") (:file "shape")
+                   (:file "otl") (:file "hint") (:file "metrics") (:file "match") (:file "color")
+                   (:file "threads")))
+     (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer")
+     (:file "glass-text") (:file "glass-desk")
+     (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack")
+     (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-usb-audio") (:file "app") (:file "t420-gpu")
+     (:file "reel-packages")
+     (:file "reel-h264-bits") (:file "reel-h264-tables") (:file "reel-h264-scaling-tables")
+     (:file "reel-h264-transform8-tables") (:file "reel-h264-params") (:file "reel-h264-picture")
+     (:file "reel-h264-cavlc") (:file "reel-h264-cabac-tables") (:file "reel-h264-transform")
+     (:file "reel-h264-transform8") (:file "reel-h264-intra") (:file "reel-h264-intra8")
+     (:file "reel-h264-motion") (:file "reel-h264-slice") (:file "reel-h264-cabac")
+     (:file "reel-h264-deblock-tables") (:file "reel-h264-deblock") (:file "reel-h264-decode")
+     (:file "reel-mpeg2-tables") (:file "reel-mpeg2-bits") (:file "reel-mpeg2-headers")
+     (:file "reel-mpeg2-idct") (:file "reel-mpeg2-motion") (:file "reel-mpeg2-slice")
+     (:file "reel-mpeg2-decode")
+     (:file "t420-video") (:file "t420-video-mpeg2") (:file "t420-video-vc1")
+     (:file "quill-package") (:file "quill-port") (:file "quill-keys") (:file "quill-buffer")
+     (:file "quill-history") (:file "quill-render") (:file "quill-editor")
+     (:file "glass-term") (:file "zero-term")
+     (:file "t420-settings") (:file "t420-desk")))))
+EOF
+  [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
+  (cd "$out" && tar cf t420-desk.tar t420-desk)
+  cp "$KILN_ROOT/scribe/fonts/LiberationSans-Regular.ttf" "$KILN_ROOT/scribe/fonts/LiberationSans-Bold.ttf" \
+     "$KILN_ROOT/scribe/fonts/LiberationMono-Regular.ttf" "$out/"
+  python3 - "$out" <<'EOF'
+import os, sys
+out = sys.argv[1]
+def pieces(name, src):
+    d = os.path.join(out, name); os.makedirs(d, exist_ok=True)
+    data = open(os.path.join(out, src), "rb").read(); entries = []
+    for i in range(0, len(data), 16384):
+        chunk = data[i:i+16384]; h = 2166136261
+        for b in chunk: h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+        fn = "p%04d" % (i // 16384)
+        open(os.path.join(d, fn), "wb").write(chunk)
+        entries.append('("%s/%s" %d %d)' % (name, fn, len(chunk), h))
+    open(os.path.join(out, name + ".lisp"), "w").write("(" + " ".join(entries) + ")")
+pieces("tar", "t420-desk.tar"); pieces("regular", "LiberationSans-Regular.ttf"); pieces("bold", "LiberationSans-Bold.ttf")
+pieces("mono", "LiberationMono-Regular.ttf")
+EOF
+
+  # THE IMAGE: modus's bare i386 CL image, the network built in and not started (the install
+  # runs it), the native tier (it stays off while the core is built: SAVELATER)
+  if [[ $x64 == 1 ]]; then
+    # --x64: the bare x86-64 UEFI image, the same network built in and not started, the runtime
+    # JIT on (MODUS_X64_JIT: runtime DEFUNs go native, and the core carries the code)
+    note "t420: building the x64 UEFI image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"
+    # MODUS_X64_BIG_HEAP: two ~216 MB semispaces instead of 104 MB (the browser's libraries did not
+    # fit), the saved core at 0x38000000 -- so the machine needs ~1.1 GB (a T420 has 2 GB or more)
+    (cd "$modus" && MODUS_NET_BUILD=1 MODUS_NET_NOAUTO=1 MODUS_NET_NOFETCH=1 MODUS_VESSEL="$vessel" MODUS_X64_JIT=1 \
+       MODUS_X64_BIG_HEAP=1 MODUS_CL_REPL_OUT="$out/modus.efi" \
+       sbcl --dynamic-space-size 12288 --script mvm/build-uefi-cl-repl.lisp > "$out/image-build.log" 2>&1) \
+      || die "kiln t420: image build failed (see $out/image-build.log)"
+  else
+  note "t420: building the i386 image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"
+  (cd "$modus" && MODUS_NET_BUILD=1 MODUS_NET_NOAUTO=1 MODUS_NET_NOFETCH=1 MODUS_VESSEL="$vessel" MODUS_I386_JIT=1 \
+     MODUS_I386_COLD_KEEP=mvm/i386-keep.txt MODUS_I386_FP=x87 MODUS_CL_REPL_OUT="$out/modus.bin" \
+     sbcl --dynamic-space-size 12288 --script mvm/build-i386-cl-repl.lisp > "$out/image-build.log" 2>&1) \
+    || die "kiln t420: image build failed (see $out/image-build.log)"
+  fi
+
+  # THE CORE: the image installs the desk from here, then saves itself
+  local base="http://10.0.2.2:$port/"
+  { echo '(run-net-pipeline)'
+    echo '(defun kz-fnv (arr n) (let ((h 2166136261) (i 0)) (loop (when (>= i n) (return h)) (setq h (logand (* (logxor h (aref arr i)) 16777619) 4294967295)) (setq i (+ i 1)))))'
+    echo '(defun kz-piece (url n hash) (let ((tries 0)) (loop (when (> tries 30) (return nil)) (let ((tb (modus-int::net-fetch-bytes url))) (when (and tb (= (cdr tb) n) (= (kz-fnv (car tb) n) hash)) (return (car tb)))) (setq tries (+ tries 1)))))'
+    echo '(defun kz-fetch (base m) (let* ((total (let ((s 0)) (dolist (e m s) (setq s (+ s (cadr e)))))) (v (make-array total :element-type (quote (unsigned-byte 8)))) (off 0)) (dolist (e m v) (let ((p (kz-piece (concatenate (quote string) base (car e)) (cadr e) (caddr e)))) (when (null p) (return nil)) (replace v p :start1 off) (setq off (+ off (cadr e)))))))'
+    echo "(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/tar.lisp")))) (if *kz-tar* (length *kz-tar*) (error \"t420: the desk system did not arrive\")))"
+    echo '(modus-int::install-tarball-from-bytes *kz-tar*)'
+    echo "(progn (setq *kz-tar* nil) (let ((reg (kz-fetch \"$base\" (quote $(cat "$out/regular.lisp")))) (bold (kz-fetch \"$base\" (quote $(cat "$out/bold.lisp"))))) (unless (and reg bold) (error \"t420: the fonts did not arrive\")) (setf glass::*font-regular* (scribe:open-font reg) glass::*font-bold* (scribe:open-font bold))) :fonts)"
+    echo "(let ((mono (kz-fetch \"$base\" (quote $(cat "$out/mono.lisp"))))) (unless mono (error \"t420: the mono font did not arrive\")) (setf *kiln-mono-font* (scribe:open-font mono)) :mono)"
+    # GLYPHS INTO THE CORE: the first time a character is drawn at a size, scribe rasterizes and
+    # hints it -- ~0.5 s each under QEMU, a visible hitch on the T420 -- and glass caches it.  So
+    # the sizes the desk draws (app.lisp: chrome 16, Terminal 14, Notes 17 and its bold title 22,
+    # Settings and the panes 12 and 13, regular and bold -- measured: 318 glyphs drawn cold there
+    # in one session, 9 ms each on the T420, so a pane's first view stalled ~0.5 s; bold also at
+    # the regular sizes),
+    # the Clock's digits at 40; the VT Terminal's Liberation Mono at 14) are rasterized here at each of the four quarter-pixel positions
+    # glass caches a glyph at (glass/text.lisp %GLYPH-ENTRY), and the cache ships in the core.
+    echo '(let ((n 0)) (flet ((warm (chars size font) (dotimes (i (length chars)) (let ((gid (scribe:font-glyph-index font (char-code (char chars i))))) (dotimes (q 4) (glass::%glyph-entry font gid size q) (incf n)))))) (let ((ascii (make-string 95))) (dotimes (i 95) (setf (char ascii i) (code-char (+ 32 i)))) (dolist (sz (list 12 13 14 16 17)) (warm ascii sz (glass:default-font))) (dolist (sz (list 12 13 14 16 17 22)) (warm ascii sz (glass:default-font t))) (warm "0123456789:" 40 (glass:default-font)) (warm ascii 14 *kiln-mono-font*))) n)'
+    echo "(progn (setq *t4-log-lba* $log_lba *t4-cmd-lba* $((log_lba + 2560))) :log-lba)"
+    echo '(progn (glass.desk:make-desk (glass:make-framebuffer 64 48)) (setq modus-int::*core-restart-hook* (quote kiln-t420-main)) :desk)'
+    # EVERYTHING NATIVE BEFORE THE SAVE: the tier translates a function at its first call,
+    # so whatever the install did not call -- the Terminal, each Settings pane, the players --
+    # paused the desk the first time it was used.  The core carries the code area, so
+    # translating every module here ships it hot.  (The area is a sixteenth of the RAM, up to
+    # ~103 MB: boot-i386-cl.lisp +I386-CL-JIT-MAX+; 64 MB under this 1 GB QEMU.)
+    if [[ $x64 == 1 ]]; then
+      echo '(list :jit-eager (modus-int::%jit-eager-all))'
+      echo '(save-and-die nil)'
+    else
+      echo '(let ((n (modus-int::%jit-eager-all))) (list :jit-eager n modus-int::*n386-translated* (- modus-int::*n386-ptr* #x12000000) modus-int::*n386-why* (length modus-int::*n386-refused*)))'
+    fi
+  } > "$out/forms.txt"
+  ( cd "$out" && exec python3 -m http.server "$port" --bind 127.0.0.1 ) > "$out/http.log" 2>&1 &
+  local srv=$!
+  # A PORT IN USE: the server exits at once, and the guest then fetches from whatever else holds
+  # the port -- another build's server answered with other files and the desk never arrived.
+  sleep 1
+  kill -0 "$srv" 2>/dev/null || die "kiln t420: port $port is in use (see $out/http.log); pick another with --port=N"
+  note "t420: installing the desk into the image under QEMU (~5 min)"
+  # The native tier runs during the install (CORE_APPEND empty: no SAVELATER) and the core
+  # carries its code area: the install is faster native, and the bare i386 interpreter has
+  # a bignum fault on this workload (FNV over the pieces) that the native code does not.
+  if [[ $x64 == 1 ]]; then
+    # the core is RAM the image saved itself into (SAVE-AND-DIE, the last form), read out over
+    # QMP; it boots from the ESP as \CORE.BIN
+    if ! (cd "$modus" && CORE_FORMS="$out/forms.txt" CORE_LOG="$out/core-serial.log" QEMU_MEM=2048 QEMU_CPU=SandyBridge CORE_BASE=0x38000000 \
+            QEMU_EXTRA="-device e1000,netdev=n0 -netdev user,id=n0" \
+            python3 scripts/uefi-core.py "$out/modus.efi" "$out/modus-desk.core" > "$out/core.log" 2>&1); then
+      kill "$srv" 2>/dev/null || true
+      die "kiln t420: building the core failed (see $out/core.log and $out/core-serial.log)"
+    fi
+    kill "$srv" 2>/dev/null || true      # (it may have exited: a port already in use)
+    grep -aq ':DESK' "$out/core-serial.log" \
+      || die "kiln t420: the install did not reach the desk (see $out/core-serial.log); no disk written"
+    # THE DISK: GPT, the EFI System Partition (120 MB) with BOOTX64.EFI and CORE.BIN, then the
+    # log region (4096 sectors at --log-lba), which must start past the partition
+    (( log_lba > 247808 )) || die "kiln t420: --log-lba=$log_lba is inside the EFI System Partition (it ends at sector 247808)"
+    (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" $((log_lba + 4096)) > "$out/disk.log" 2>&1) \
+      || die "kiln t420: writing the disk failed (see $out/disk.log)"
+    [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono}
+    note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
+    return 0
+  fi
+  if ! (cd "$modus" && CORE_APPEND="" CORE_FORMS="$out/forms.txt" CORE_LOG="$out/core-serial.log" QEMU_MEM=1024 QEMU_CPU=SandyBridge \
+          QEMU_EXTRA="-device e1000,netdev=n0 -netdev user,id=n0" \
+          python3 scripts/dos386-core.py "$out/modus.bin" "$out/modus-desk.bin" > "$out/core.log" 2>&1); then
+    kill "$srv" 2>/dev/null
+    die "kiln t420: building the core failed (see $out/core.log and $out/core-serial.log)"
+  fi
+  kill "$srv" 2>/dev/null
+
+  grep -aq ':DESK' "$out/core-serial.log" \
+    || die "kiln t420: the install did not reach the desk (see $out/core-serial.log); no disk written"
+  # THE DISK
+  # THE LOG REGION: the desk writes what its console prints to 4096 sectors at --log-lba
+  # (vessel src/t420.lisp *T4-LOG-LBA*): a PC has no serial port to read.  The disk is padded to
+  # hold them, after MODUS.BIN, which must end first.
+  local bin_sec=$(( ($(stat -c %s "$out/modus-desk.bin") + 511) / 512 + 15 ))
+  (( bin_sec < log_lba )) || die "kiln t420: MODUS.BIN reaches sector $bin_sec, over the log at $log_lba (--log-lba)"
+  (cd "$modus" && sh scripts/pcboot.sh "$out_img" "$out/modus-desk.bin" --sectors $((log_lba + 4096)) > "$out/disk.log" 2>&1) \
+    || die "kiln t420: writing the disk failed (see $out/disk.log)"
+  [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono}
+  note "t420: $out_img ($(du -h "$out_img" | cut -f1)) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
 }
 
 # ---- the whole org, as a workspace ---------------------------------------------------
@@ -3730,6 +3383,96 @@ cmd_sync() {
     bash "$ROOT/boot/sync.sh" "$dest" ${flags[@]+"${flags[@]}"}
 }
 
+cmd_windows() {
+  # VESSEL'S APPS ON THIS WINDOWS PC, installed: modus.exe built from the workspace's modus checkout by modus itself
+  # (dist's release builder; no SBCL), put in %LOCALAPPDATA%\Programs\Vessel as vessel.exe, and Hello 3D, the
+  # Storybook and chirp in the Start menu, each under its own App User Model ID so its notifications are toasts.
+  # Nothing needs an administrator.  Runs in Git Bash, where `kiln sync' runs.
+  #
+  # TWO STAGES, because a builder carries its own compiled copy of modus's mvm/ and boot/: a change there (a runtime
+  # fix) reaches modus.exe only through a builder built from the same tree.  So stage 1 builds that builder with
+  # dist's, and stage 2 builds modus.exe with it.  The tree is a clean, LF-only worktree of the checkout's commit
+  # (a CRLF checkout -- core.autocrlf -- builds different bytes), in kiln/.kiln-win/modus-build.
+  local build=1 from="HEAD" dest="" a
+  for a in "$@"; do
+    case $a in
+      --no-build) build=0 ;;
+      --from=*)   from=${a#*=} ;;
+      --dest=*)   dest=${a#*=} ;;
+      -h|--help)
+        cat >&2 <<'USAGE'
+kiln windows [--no-build] [--from=REF] [--dest=DIR] — vessel's apps, installed on this Windows PC.
+
+  Builds modus.exe from the workspace's modus checkout (REF, default HEAD) with dist's release builder, in two
+  stages (a builder from the tree, then modus.exe from that builder), installs it as DIR\vessel.exe (default
+  %LOCALAPPDATA%\Programs\Vessel), and puts Hello 3D, Storybook and chirp in the Start menu.  The apps read their
+  Lisp from this workspace.  --no-build installs the last build again.  No administrator; Git Bash.
+USAGE
+        return 0 ;;
+      *) die "windows: unknown argument $a (kiln windows --help)" ;;
+    esac
+  done
+  case $(uname -s) in MINGW*|MSYS*|CYGWIN*) ;; *) die "kiln windows: run it on Windows, in Git Bash" ;; esac
+  local ws=$KILN_ROOT modus=$KILN_ROOT/modus state=$ROOT/.kiln-win
+  local tree=$state/modus-build
+  [[ -d $modus/.git || -f $modus/.git ]] || die "no modus checkout at $modus (kiln sync)"
+  [[ -n $dest ]] || dest=$(cygpath -u "${LOCALAPPDATA:?no LOCALAPPDATA}")/Programs/Vessel
+  mkdir -p "$state" "$dest"
+
+  if (( build )); then
+    local builder commit
+    builder=$(ls -d "$ws"/dist/bin/*/modus-builder-windows-x64.exe 2>/dev/null | sort | tail -1)
+    [[ -n $builder ]] || die "no release builder in $ws/dist/bin (kiln sync)"
+    commit=$(git -C "$modus" rev-parse --verify "$from^{commit}") || die "no commit $from in $modus"
+    if [[ -e $tree/.git ]]; then
+      git -C "$tree" -c core.autocrlf=false checkout -q --detach "$commit"
+    else
+      git -C "$modus" -c core.autocrlf=false worktree add -q --detach "$tree" "$commit"
+    fi
+    git -C "$tree" config core.autocrlf false
+    note "modus $(git -C "$tree" log --oneline -1), built by $(basename "$(dirname "$builder")")'s builder"
+    note "stage 1: a builder from this tree (a few minutes)"
+    ( cd "$tree" && MODUS_BUILDER=1 MODUS_NARROW_STRINGS=1 MODUS_FASL=0 MODUS_WIN64_OUT=builder.exe \
+        "$builder" --script mvm/build-win64-cli.lisp ) > "$state/stage1.log" 2>&1 \
+      || { tail -5 "$state/stage1.log" >&2
+           grep -q "MVM-TEXT" "$state/stage1.log" &&
+             note "this modus commit cannot be built by modus yet: it needs the selfhost-build branch's builder support"
+           die "stage 1 failed: $state/stage1.log"; }
+    note "stage 2: modus.exe from that builder"
+    ( cd "$tree" && MODUS_FASL=0 MODUS_WIN64_OUT=modus.exe ./builder.exe --script mvm/build-win64-cli.lisp ) \
+      > "$state/stage2.log" 2>&1 || { tail -5 "$state/stage2.log" >&2; die "stage 2 failed: $state/stage2.log"; }
+    printf '(princ (+ 1 2))\n' > "$state/check.lisp"
+    [[ $("$tree/modus.exe" --script "$(cygpath -w "$state/check.lisp")" 2>/dev/null | tail -c 1) == 3 ]] \
+      || die "the new modus.exe does not run"
+  fi
+  [[ -f $tree/modus.exe ]] || die "no build to install (run kiln windows without --no-build)"
+
+  cp -f "$tree/modus.exe" "$dest/vessel.exe"
+  # Windows 10 compatibility, so Windows does not treat it as an older app (child windows may then be layered: a
+  # view can fade).  mt.exe is the Windows SDK's; without it the exe runs as it is.
+  local mt
+  mt=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/mt.exe 2>/dev/null | sort | tail -1)
+  if [[ -n $mt ]]; then
+    cat > "$state/vessel.exe.manifest" <<'XML'
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application>
+  </compatibility>
+</assembly>
+XML
+    "$mt" -nologo -manifest "$(cygpath -w "$state/vessel.exe.manifest")" \
+      "-outputresource:$(cygpath -w "$dest/vessel.exe");#1" >/dev/null || note "mt.exe failed: no manifest"
+  else
+    note "no Windows SDK mt.exe: vessel.exe without its compatibility manifest (views cannot fade)"
+  fi
+  note "installed $(cygpath -w "$dest/vessel.exe")"
+  VESSEL_INSTALL_EXE=$(cygpath -w "$dest/vessel.exe") \
+    "$dest/vessel.exe" --script "$(cygpath -m "$ws/vessel/windows/install.lisp")" 2>&1 | grep -E '^install:' >&2 \
+    || die "the Start menu items were not made"
+  note "in the Start menu: Hello 3D, Storybook, chirp"
+}
+
 cmd_lock() {
   # NO CONTAINER.  This reads each repo's info/refs through cairn — pure Common
   # Lisp git over seal's TLS, one HTTPS GET apiece, no GitHub API and so no token
@@ -3750,11 +3493,6 @@ cmd_lock() {
   fi
 }
 
-cmd_clean() {
-  cmd_stop
-  "$ENGINE" rmi "$IMAGE" >/dev/null 2>&1 || "$ENGINE" image rm "$IMAGE" >/dev/null 2>&1 || true
-  note "image removed"
-}
 
 # THE MAC APP: modus in a native AppKit window, running the desk (glass, from vessel's app.lisp).
 #   kiln mac build   builds $KILN_STATE/mac/Modus.app: the native image in the window, with the desk
@@ -3945,51 +3683,22 @@ usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//; $d'
 
 case "${1:-}" in
   mac)   shift; cmd_mac "$@" ;;
-  container) shift; cmd_container "$@" ;;
-  run)   shift
-         # --resume here rather than inside cmd_run: it is an ENVIRONMENT for the
-         # container, not an engine flag, and everything else cmd_run takes is passed
-         # through to the engine verbatim.
-         while [[ $# -gt 0 ]]; do
-           case "$1" in
-             --resume)   KILN_RESUME=1; export KILN_RESUME; shift ;;
-             --resume=*) KILN_RESUME=${1#*=}; export KILN_RESUME; shift ;;
-             # An identity, or bare for "on, allowlist from the .config".  It reaches
-             # one.lisp as KILN_NOSTR, which is the same variable the config sets — so
-             # the flag and the file say the same thing in the same place.
-             --nostr)    KILN_NOSTR=1; export KILN_NOSTR; shift ;;
-             --nostr=*)  KILN_NOSTR=${1#*=}; export KILN_NOSTR; shift ;;
-             *) break ;;
-           esac
-         done
-         cmd_run "$@" ;;
-  vnc)   shift; cmd_vnc ;;
-  web)   shift; cmd_web ;;
-  view)  shift; cmd_view ;;
   sessions) shift; cmd_sessions ;;
-  config) shift; cmd_config ;;
   local)  shift; cmd_local "$@" ;;
   bundle) shift; cmd_bundle "$@" ;;
-  stop)  shift; cmd_stop ;;
-  status)shift; cmd_status ;;
-  logs)  shift; cmd_logs "$@" ;;
-  shell) shift; cmd_shell ;;
-  repl)  shift; cmd_repl ;;
   eval)  shift; cmd_eval "$@" ;;
-  test)  shift; cmd_test ;;
-  modus) shift; cmd_modus "$@" ;;
-  modus-rfb) shift; cmd_modus_rfb "$@" ;;
   image) shift; cmd_image "$@" ;;
   ios) shift; cmd_ios "$@" ;;
   android) shift; cmd_android "$@" ;;
   zero) shift; cmd_zero "$@" ;;
+  t420) shift; cmd_t420 "$@" ;;
   desktop) shift; cmd_desktop "$@" ;;
   profiles) shift; cmd_profiles ;;
   build) shift; cmd_build "$@" ;;
   speech) shift; cmd_speech "$@" ;;
   lock)  shift; cmd_lock ;;
   sync)  shift; cmd_sync "$@" ;;
-  clean) shift; cmd_clean ;;
+  windows) shift; cmd_windows "$@" ;;
   ""|-h|--help|help) usage ;;
   *) die "unknown command: $1 (try --help)" ;;
 esac

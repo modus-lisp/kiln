@@ -114,6 +114,9 @@
 ;; C-CALL), reel where it is not
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 (load (concatenate 'string *kiln-vessel* "/native-video.lisp"))
+;; ...scaled by the decoder to what Media's player holds (its frame pool's largest picture): a 1080p film is a 6 MB
+;; picture in RGB, the decoding worker's heap is 16, and the window it plays in is 400 points wide
+(setf kiln-native-video:*native-video-max* warp-media:*frame-pool-max*)
 ;; the microphone's samples (modus's host/ios/swift/Microphone.swift), for the storybook's microphone story
 (load (concatenate 'string *kiln-vessel* "/microphone.lisp"))
 ;; Now Playing and the media keys (modus's host/ios/swift/NowPlaying.swift), for the storybook's playing story

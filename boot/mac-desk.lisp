@@ -45,7 +45,10 @@
   (asdf:load-system s))
 
 ;; vessel: the platform (the same pseudo-syscalls on Mac as on the phone), then the app itself
-(defvar *kiln-vessel* (concatenate 'string *kiln-root* "/vessel/src"))
+;; vessel's sources: KILN_VESSEL (kiln mac build passes $VESSEL/src), else the checkout beside kiln -- as
+;; boot/ios-world.lisp has it
+(defvar *kiln-vessel* (let ((v (modus-int::%cli-getenv "KILN_VESSEL")))
+                        (if (and v (> (length v) 0)) v (concatenate 'string *kiln-root* "/vessel/src"))))
 (load (concatenate 'string *kiln-vessel* "/ios.lisp"))
 ;; ios.lisp makes the desk a RACK, the phone's layout, where a tap on empty space does nothing (the root
 ;; menu is a long press there).  A Mac has a pointer and floating windows: a tap on the desktop opens the
@@ -84,6 +87,9 @@
 ;; C-CALL), reel where it is not
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 (load (concatenate 'string *kiln-vessel* "/native-video.lisp"))
+;; ...scaled by the decoder to what Media's player holds (its frame pool's largest picture), as on the phone: a
+;; full-size 1080p film ran even this desk's heap out (GC: HEAP EXHAUSTED, measured)
+(setf kiln-native-video:*native-video-max* warp-media:*frame-pool-max*)
 ;; the microphone's samples (modus's host/ios/swift/Microphone.swift), for the storybook's microphone story
 (load (concatenate 'string *kiln-vessel* "/microphone.lisp"))
 ;; Now Playing and the media keys (modus's host/ios/swift/NowPlaying.swift), for the storybook's playing story

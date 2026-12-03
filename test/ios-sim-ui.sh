@@ -425,6 +425,23 @@ suite_storybook() {
   if on_screen "heard: the quick brown fox jumps over the lazy dog"; then ok "heard: the sentence it said"
   elif on_screen "heard: no recognizer here"; then ok "heard: no recognizer in this Simulator (as expected)"
   else fail "heard: neither the sentence nor 'no recognizer'"; fi
+  # the app-grade components (ios-native.lisp), on the last page
+  for i in 1 2 3; do if on_screen "nalert"; then break; fi; tap "next"; sleep 1; done
+  tap "nalert";    expect "answer: none" 3
+  tap "ask";       expect "Your name" 3          # an alert with a field, its text there already
+  tap "OK";        expect "answer: 0 Ada" 3      # the button's index, then each field's text
+  tap "form";      expect "form: none" 3
+  tap "edit";      expect "Host" 3               # a form, presented: its fields' labels
+  expect "A note under the form." 3
+  tap "Check"; sleep 1                          # its button: a :tap
+  tap "Save";      expect "form: 1 example.org 443 1 1 checked" 3   # each control's value, read as it closes
+  tap "invoice";   expect "invoice: none" 3
+  tap "pay";       expect "5,000 sats" 3         # the sheet: the amount, the QR code, Copy, Open in Wallet
+  expect "Waiting for the storybook..." 3       # the status line Lisp set
+  tap "Done";      expect "invoice: closed" 3
+  tap "look";      expect "previewed: no" 3
+  tap "open note"; sleep 2                      # Quick Look over the app
+  tap "close";     expect "previewed: yes" 3     # iOS 27's Quick Look: its X, "close" (the story's own is under it)
   # round to the first page (the GPU view went; its frame hook too), past any pages after this one
   for i in 1 2 3 4; do tap "next"; sleep 1; if on_screen "A plain label."; then break; fi; done
   expect "A plain label." 3

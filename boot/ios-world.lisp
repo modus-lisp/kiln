@@ -73,6 +73,8 @@
 ;; GameController, UserNotifications, CoreLocation, CoreMotion, WatchConnectivity.  Before them all: it pushes
 ;; :KILN-C, which their Apple sections are read under
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
+;; the screen and input made by the image itself, where the host is the one built with no Apple tool
+(load (concatenate 'string *kiln-vessel* "/darwin-host.lisp"))
 ;; the phone's native components from Lisp (UIKit by C-CALL), a component at a time: SWIFT-CALL looks there first
 (load (concatenate 'string *kiln-vessel* "/darwin-ui.lisp"))
 ;; the app-grade components (ios-native.lisp's) too, a group at a time

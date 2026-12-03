@@ -1516,7 +1516,7 @@ cmd_ios() {
   #      at launch, relocated to wherever iOS put it.
   # The phone never compiles anything to native code (it cannot); it runs what
   # the Mac compiled, and interprets anything new.
-  local kind=sim install=0 reuse=0 dev="" ident="" profile="" autoplay="" ota=0 app=""
+  local kind=sim install=0 reuse=0 dev="" ident="" profile="" autoplay="" ota=0 app="" notools=0
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
@@ -1532,6 +1532,7 @@ cmd_ios() {
       --identity) ident=${val:?--identity=NAME} ;;
       --profile)  profile=${val:?--profile=FILE} ;;
       --autoplay) autoplay=${val:?--autoplay=FILE} ;;
+      --no-tools) notools=1 ;;
       -h|--help)
         cat >&2 <<'USAGE'
 kiln ios [sim|device|watch|watch-device|tv|tv-device] [--install] [--device=ID] [--ota] [--reuse]
@@ -1560,6 +1561,9 @@ kiln ios serve — install the last --ota builds on a phone over the network (bi
   --device=ID  which iPhone (`xcrun devicectl list devices`); implies device
   --reuse      keep the modus build and snapshot from last time; repackage only
   --reuse-modus  keep the modus build; load and snapshot the world again
+  --no-tools   (sim) make the app with no Apple tool: modus's mvm/build-ios-app.lisp writes the executable, its
+               host compiled from Lisp (host/ios/shim-ios.lisp), and the bundle; the screen and input are the
+               image's own (vessel's darwin-host.lisp)
 
   Env: KILN_MODUS (the modus checkout; default $KILN_ROOT/modus),
        KILN_QL (Quicklisp's software dir; default ~/quicklisp/dists/quicklisp/software),
@@ -1806,6 +1810,21 @@ USAGE
     { watch_app=$KILN_STATE/$app-watch/Modus-watch.app; note "with its watch app, $watch_app"; }
   local ios_kind=$kind
   case $kind in tv) ios_kind=tvsim ;; tv-device) ios_kind=tvdevice ;; esac
+  # NO TOOLS: the Simulator's app made by modus itself -- the executable written and signed by its Mach-O writer, the
+  # host compiled from Lisp, the bundle written by the same script -- the image placed at a slide, as the Mac runner
+  # places it, with its world beside it
+  if [[ ${notools:-0} == 1 ]]; then
+    [[ $kind == sim ]] || die "kiln ios: --no-tools makes a Simulator app (sim) only, so far"
+    ( cd "$modus" && MODUS_IOS_IMAGE="$out/modus.elf" MODUS_IOS_APP="$out/Modus-$kind.app" \
+        MODUS_IOS_BUNDLE_ID="$bundle_id" MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
+        MODUS_IOS_FILES="$out/kiln.core $out/modus.args $out/media $out/fonts" \
+        MODUS_NATRIUM="$KILN_ROOT/natrium" \
+        sbcl --dynamic-space-size 8192 --script mvm/build-ios-app.lisp ) > "$out/package.log" 2>&1 ||
+      die "kiln ios: packaging failed -- see $out/package.log"
+    note "app       $out/Modus-$kind.app (no Apple tool)"
+    [[ $install == 1 ]] && xcrun simctl install booted "$out/Modus-$kind.app" && xcrun simctl launch booted "$bundle_id" >/dev/null
+    return 0
+  fi
   ( cd "$modus" && MODUS_IN_PLACE=1 MODUS_CORE="$out/kiln.core" MODUS_IOS_BUNDLE_ID="$bundle_id" \
       MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
       MODUS_IOS_ICON="$icon" MODUS_IOS_ICON_DARK="$icon_dark" \

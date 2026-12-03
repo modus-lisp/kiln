@@ -3536,13 +3536,16 @@ cmd_lock() {
 #   --url-scheme=S   links S://... open the app, and its Lisp hears them (kiln-mac:on-open); the desk's is modus
 #   --opens=UTIS     what the Finder offers to open with it (Open With), as UTIs, comma-separated -- the desk's are
 #                    audio, video, images and PDFs; never taking a type over from the app that has it
+#   --no-tools       make the app with no Apple tool but codesign: modus's mvm/build-mac-app.lisp writes the
+#                    executable, its Info.plist and its icon, and the image makes the window itself (vessel's
+#                    mac-host.lisp).  The native components over the desk (Swift's, so far) are not in it yet.
 # THE MODUS IMAGE IS REUSED: a build records which modus source it came from (its tracked Lisp, committed or not --
 # not host/, the window host, which every build compiles anyway), and builds the image again only when that source
 # has changed.  A snapshot is valid only for the binary that wrote it, so build saves the core last, from the
 # bundle it ships in, every time.
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 cmd_mac() {
-  local sub=build app_name="" entry="" rebuild=0 name="" bundle_id="" icon="" install_to="" url_scheme="-" opens="-"
+  local sub=build app_name="" entry="" rebuild=0 name="" bundle_id="" icon="" install_to="" url_scheme="-" opens="-" notools=0
   while [[ $# -gt 0 ]]; do
     case $1 in
       build|run|install) sub=$1 ;;
@@ -3555,6 +3558,7 @@ cmd_mac() {
       --icon=*)  icon=${1#*=}; [[ -f $icon ]] || die "kiln mac: no icon at $icon" ;;
       --url-scheme=*) url_scheme=${1#*=} ;;
       --opens=*) opens=${1#*=} ;;
+      --no-tools) notools=1 ;;
       -h|--help) sed -n '/^# THE MAC APP/,/^cmd_mac/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2; return 0 ;;
       *) die "kiln mac: unknown argument $1 (try kiln mac --help)" ;;
     esac
@@ -3663,11 +3667,19 @@ cmd_mac() {
   if [[ $opens == - ]]; then
     if [[ -z $app_name ]]; then opens=public.audio,public.movie,public.image,com.adobe.pdf; else opens=""; fi
   fi
-  ( cd "$modus" && env MODUS_MAC_NAME="${name:-${app_name:-modus}}" \
-      MODUS_MAC_BUNDLE_ID="${bundle_id:-org.modus-lisp.${app_name:-modus}}" MODUS_MAC_ICON="$icon" \
-      MODUS_MAC_URL_SCHEME="$url_scheme" MODUS_MAC_OPENS="$opens" \
-      host/macos/build-macos.sh "$out/modus.elf" "$app" gui ) > "$out/runner.log" 2>&1 ||
-    die "kiln mac: the window host failed -- see $out/runner.log"
+  if [[ $notools == 1 ]]; then
+    ( cd "$modus" && env MODUS_MAC_NAME="${name:-${app_name:-modus}}" \
+        MODUS_MAC_BUNDLE_ID="${bundle_id:-org.modus-lisp.${app_name:-modus}}" MODUS_MAC_ICON="$icon" \
+        MODUS_MAC_URL_SCHEME="$url_scheme" MODUS_MAC_OPENS="$opens" MODUS_MAC_IMAGE="$out/modus.elf" MODUS_MAC_APP="$app" \
+        MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 8192 --script mvm/build-mac-app.lisp ) \
+      > "$out/runner.log" 2>&1 || die "kiln mac: the window host failed -- see $out/runner.log"
+  else
+    ( cd "$modus" && env MODUS_MAC_NAME="${name:-${app_name:-modus}}" \
+        MODUS_MAC_BUNDLE_ID="${bundle_id:-org.modus-lisp.${app_name:-modus}}" MODUS_MAC_ICON="$icon" \
+        MODUS_MAC_URL_SCHEME="$url_scheme" MODUS_MAC_OPENS="$opens" \
+        host/macos/build-macos.sh "$out/modus.elf" "$app" gui ) > "$out/runner.log" 2>&1 ||
+      die "kiln mac: the window host failed -- see $out/runner.log"
+  fi
   mkdir -p "$res"
   # THE WORLD, from source, then saved: the loader runs to save-and-die, so the commands come from a file and
   # nothing reads a terminal.  KILN_CORE is what makes the boot file save rather than run the app.

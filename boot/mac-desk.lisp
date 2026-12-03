@@ -82,6 +82,9 @@
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 ;; the Mac's own: the window's title, chrome and size (modus's host/macos/swift/MacWindow.swift)
 (load (concatenate 'string *kiln-vessel* "/mac-window.lisp"))
+;; ...and where the app was built with no Apple tool (modus's mvm/build-mac-app.lisp), the window itself, its input,
+;; its menus and the calls above, made here in Lisp (vessel's mac-host.lisp); elsewhere it leaves them to the host
+(load (concatenate 'string *kiln-vessel* "/mac-host.lisp"))
 ;; the storybook's GPU and speech stories name these packages (their Swift halves are not on the Mac yet)
 (load (concatenate 'string *kiln-vessel* "/gpu.lisp"))
 (load (concatenate 'string *kiln-vessel* "/speech.lisp"))

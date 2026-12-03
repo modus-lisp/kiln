@@ -79,6 +79,8 @@
 (load (concatenate 'string *kiln-vessel* "/darwin-ui.lisp"))
 ;; the app-grade components (ios-native.lisp's) too, a group at a time
 (load (concatenate 'string *kiln-vessel* "/darwin-native.lisp"))
+;; Bluetooth LE (ble_*), shared with the Mac
+(load (concatenate 'string *kiln-vessel* "/darwin-ble.lisp"))
 ;; and the app that is an ordinary iPhone app: its navigation, its tables, its browser
 (load (concatenate 'string *kiln-vessel* "/darwin-nav.lisp"))
 (load (concatenate 'string *kiln-vessel* "/darwin-table.lisp"))

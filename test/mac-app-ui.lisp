@@ -47,7 +47,7 @@
       (add (main v "accessibilityLabel" :pointer)))
     out))
 
-(defun %all-views (&optional (root (kiln-host:root-view)))
+(defun %all-views (&optional (root (kiln-mac-host:root-view)))
   "ROOT and everything in it, depth first; and the windows' other content (sheets, popovers, more windows)."
   (let ((out '()))
     (labels ((walk (v) (push v out) (mapc #'walk (%subviews v))))
@@ -117,7 +117,7 @@
 
 (defun click-at (x y)
   "A click at X Y, points from the top left of the window's view."
-  (let ((root (kiln-host:root-view)))
+  (let ((root (kiln-mac-host:root-view)))
     (multiple-value-bind (wx wy) (main root "convertPoint:toView:" :doubles (float x 1d0) (float y 1d0) 0)
       (let ((window (main root "window" :pointer)))
         (%mouse window wx wy 1)
@@ -292,13 +292,13 @@
             (fail "files_copy")))
       (delete-file src)
       (ignore-errors (delete-file dst)))
-    (if (gethash "ble_start" kiln-host::*calls*) (ok "ble_* answered from Lisp") (fail "ble_* not answered from Lisp"))
+    (if (gethash "ble_start" kiln-mac-host::*calls*) (ok "ble_* answered from Lisp") (fail "ble_* not answered from Lisp"))
     ;; the cameras, made from Lisp: listed (opening one would ask the person, so it is not opened here)
     (let ((here (funcall (find-symbol "%HERE-P" "KILN-CAMERA")))
           (names (funcall (find-symbol "CAMERA-NAMES" "KILN-CAMERA"))))
       (if here (ok (format nil "cameras from Lisp: ~s" names)) (fail "the camera is not Lisp's here")))))
 
-(defun %sheet () (main (main (kiln-host:root-view) "window" :pointer) "attachedSheet" :pointer))
+(defun %sheet () (main (main (kiln-mac-host:root-view) "window" :pointer) "attachedSheet" :pointer))
 
 (defsuite "services"
   '(:expect "storybook" 10)
@@ -311,7 +311,7 @@
                                (ok "files_choose_folder: an open panel, as a sheet")
                                (fail "files_choose_folder: no sheet"))
                            (unless (zerop sheet)
-                             (main (main (kiln-host:root-view) "window" :pointer) "endSheet:returnCode:" :void sheet 0)))))
+                             (main (main (kiln-mac-host:root-view) "window" :pointer) "endSheet:returnCode:" :void sheet 0)))))
   '(:wait 1)
   (list :call (lambda () (if (zerop (%sheet)) (ok "the panel closed") (fail "the panel did not close")))))
 

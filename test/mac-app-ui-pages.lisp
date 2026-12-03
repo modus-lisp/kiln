@@ -19,7 +19,7 @@
 
 (defun %center (text)
   "The centre of the visible view that says TEXT, in the window's view (y down), or NIL."
-  (let ((v (find-view text)) (root (kiln-host:root-view)))
+  (let ((v (find-view text)) (root (kiln-mac-host:root-view)))
     (when v
       (multiple-value-bind (bx by bw bh) (main v "bounds" :doubles)
         (main v "convertPoint:toView:" :doubles (+ bx (/ bw 2)) (+ by (/ bh 2)) root)))))
@@ -43,11 +43,11 @@
   "A step: FN true, or a failure named WHAT."
   (list :call (lambda () (if (ignore-errors (funcall fn)) (ok what) (fail what)))))
 
-(defun %root-window () (main (kiln-host:root-view) "window" :pointer))
+(defun %root-window () (main (kiln-mac-host:root-view) "window" :pointer))
 
 (defun drag-at (x y dx dy &optional (steps 8))
   "A drag from X Y (points from the top left of the window's view), DX DY on."
-  (let ((root (kiln-host:root-view)))
+  (let ((root (kiln-mac-host:root-view)))
     (multiple-value-bind (wx wy) (main root "convertPoint:toView:" :doubles (float x 1d0) (float y 1d0) 0)
       (let ((window (main root "window" :pointer)))
         (%mouse window wx wy 1)
@@ -68,7 +68,7 @@
 
 (defun hover-at (x y)
   "The pointer moved to X Y of the window's view."
-  (let ((root (kiln-host:root-view)))
+  (let ((root (kiln-mac-host:root-view)))
     (multiple-value-bind (wx wy) (main root "convertPoint:toView:" :doubles (float x 1d0) (float y 1d0) 0)
       (let ((window (main root "window" :pointer)))
         (%post (main (%cls "NSEvent")

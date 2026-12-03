@@ -24,9 +24,15 @@
 
 ;; the platform's calls, as vessel's ios.lisp makes them (the Mac window answers the same pseudo-syscalls), and
 ;; the frame hooks ios-swift.lisp hangs its event pump on (the desk's app.lisp defines them; there is no desk here)
+;; Where the image makes its own screen (the host built with no Apple tool: vessel's darwin-host.lisp, mac-host.lisp),
+;; 1001, 1004 and 1006 are answered there first, as ios.lisp's %KILN-SYS does
+(defvar *kiln-host-sys* nil)
+(defvar *kiln-host-opened* nil)
+(defvar *kiln-host-copy* nil)
 (defun %kiln-sys (n a b c &optional (d 0) (e 8))
   (declare (ignore e))
-  (modus-int::%gc-safe-block-6 n a b c d))
+  (let ((r (if (and *kiln-host-sys* (member n '(1001 1004 1006))) (funcall *kiln-host-sys* n a b c d) :pass)))
+    (if (eq r :pass) (modus-int::%gc-safe-block-6 n a b c d) r)))
 (defvar *kiln-frame-hooks* nil)
 
 (defvar *kiln-vessel* (let ((v (modus-int::%cli-getenv "KILN_VESSEL")))      ; kiln ios passes it
@@ -46,6 +52,13 @@
 ;; the phone's native components from Lisp (UIKit by C-CALL), a component at a time: SWIFT-CALL looks there first
 (load (concatenate 'string *kiln-vessel* "/darwin-ui.lisp"))
 (load (concatenate 'string *kiln-vessel* "/mac-window.lisp"))
+;; where the app was built with no Apple tool, the image makes its own screen: the phone's and the TV's
+;; (darwin-host.lisp), the Mac's window, menus and components (mac-host, mac-ui, mac-ui2.lisp) -- each answers only
+;; on its own platform, so the one world serves all three
+(load (concatenate 'string *kiln-vessel* "/darwin-host.lisp"))
+(load (concatenate 'string *kiln-vessel* "/mac-host.lisp"))
+(load (concatenate 'string *kiln-vessel* "/mac-ui.lisp"))
+(load (concatenate 'string *kiln-vessel* "/mac-ui2.lisp"))
 (load (concatenate 'string *kiln-vessel* "/gpu.lisp"))
 (load (concatenate 'string *kiln-vessel* "/gamepad.lisp"))
 (load (concatenate 'string *kiln-vessel* "/sound.lisp"))

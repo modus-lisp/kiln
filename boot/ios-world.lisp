@@ -75,6 +75,9 @@
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 ;; the phone's native components from Lisp (UIKit by C-CALL), a component at a time: SWIFT-CALL looks there first
 (load (concatenate 'string *kiln-vessel* "/darwin-ui.lisp"))
+;; how many, said: a darwin-ui.lisp that did not read leaves them all to Swift, and the app works -- nothing else shows it
+(let ((calls (find-symbol "*CALLS*" "KILN-UI")))
+  (format t "~&kiln: ~d UI calls made in Lisp~%" (if (and calls (boundp calls)) (hash-table-count (symbol-value calls)) 0)))
 (load (concatenate 'string *kiln-vessel* "/gpu.lisp"))
 (load (concatenate 'string *kiln-vessel* "/speech.lisp"))
 ;; THE NATIVE KIT (screens, tables, forms; and Bluetooth), and the bitchat chat over it: the desk's "Bitchat"

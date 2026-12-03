@@ -77,6 +77,10 @@
 (load (concatenate 'string *kiln-vessel* "/darwin-ui.lisp"))
 ;; the app-grade components (ios-native.lisp's) too, a group at a time
 (load (concatenate 'string *kiln-vessel* "/darwin-native.lisp"))
+;; and the app that is an ordinary iPhone app: its navigation, its tables, its browser
+(load (concatenate 'string *kiln-vessel* "/darwin-nav.lisp"))
+(load (concatenate 'string *kiln-vessel* "/darwin-table.lisp"))
+(load (concatenate 'string *kiln-vessel* "/darwin-browser.lisp"))
 ;; how many, said: a darwin-ui.lisp that did not read leaves them all to Swift, and the app works -- nothing else shows it
 (let ((calls (find-symbol "*CALLS*" "KILN-UI")))
   (format t "~&kiln: ~d UI calls made in Lisp~%" (if (and calls (boundp calls)) (hash-table-count (symbol-value calls)) 0)))

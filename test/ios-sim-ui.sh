@@ -446,6 +446,45 @@ suite_storybook() {
   tap "live";      expect "live 1" 3
   for i in 1 2 3; do if on_screen "live 30"; then break; fi; swipe_points 200 700 200 250; done
   expect "live 30" 3
+  # an ordinary iPhone app over the storybook (darwin-nav/-table/-browser.lisp): its navigation, a table of sections,
+  # a pushed screen and the back swipe, a menu and the status ring, a swipe action, a chat's compose bar, a browser's
+  # folders and its preview shelf; the readout under it says what it heard last
+  tap "app";       expect "app: none" 3
+  tap "open app";  expect "Story App" 3
+  expect "Places" 3; expect "folders and a file" 3   # a section header, a row's subtitle
+  tap "Inbox";     expect "Inbox" 3; expect "Back" 3
+  swipe_points 2 400 300 400; sleep 1             # the system's back swipe
+  expect "Places" 3
+  tap "More";      expect "Show Status" 3
+  tap "Show Status"; expect "Status" 3             # the ring, in the bar
+  tap "Status";    expect "40%" 3                  # its panel follows the work
+  tap "Cancel";    sleep 1
+  swipe_points 330 265 80 265; sleep 1            # a row's swipe actions, Delete at the edge
+  expect "Flag" 3
+  tap "Flag";      sleep 1
+  tap "Chat";      expect "No Messages" 3
+  # the field: left of Send (its placeholder is no label of its own)
+  send_at=$(tree | python3 -c 'import json,sys
+def walk(n):
+    if isinstance(n,dict):
+        if n.get("AXLabel")=="Send" and n.get("frame"): f=n["frame"]; print(int(f["x"])-120, int(f["y"]+f["height"]/2)); raise SystemExit
+        for c in n.get("children") or []: walk(c)
+    elif isinstance(n,list):
+        for c in n: walk(c)
+walk(json.load(sys.stdin))')
+  [ -n "$send_at" ] && axe touch -x "${send_at% *}" -y "${send_at#* }" --down --up --delay 0.3 --udid "$UDID" >/dev/null; sleep 1
+  axe type "hello" --udid "$UDID" >/dev/null; sleep 1
+  tap "Send";      sleep 1
+  if on_screen "Hello" || on_screen "hello"; then ok "the compose bar's message, a row"; else fail "the compose bar's message"; fi
+  tap "Back";      sleep 1
+  tap "Browse";    expect "notes.txt" 3
+  tap "docs";      expect "plan.md" 3              # a folder slides in under the bar that holds still
+  swipe_points 60 500 350 500; sleep 1            # the browser's own swipe goes up a folder
+  expect_not "plan.md"
+  tap "notes.txt"; expect "A second line." 3      # the file in the shelf
+  tap "Close";     expect_not "A second line."
+  tap "Back";      expect "Story App" 3            # out of the browser
+  tap "Close";     expect "app: closed" 3
   # round to the first page (the GPU view went; its frame hook too), past any pages after this one
   for i in 1 2 3 4; do tap "next"; sleep 1; if on_screen "A plain label."; then break; fi; done
   expect "A plain label." 3

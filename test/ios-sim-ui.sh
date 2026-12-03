@@ -442,6 +442,10 @@ suite_storybook() {
   tap "look";      expect "previewed: no" 3
   tap "open note"; sleep 2                      # Quick Look over the app
   tap "close";     expect "previewed: yes" 3     # iOS 27's Quick Look: its X, "close" (the story's own is under it)
+  # a table asking Lisp for each cell as it scrolls in, synchronously (modus's mailbox): rows far down appear
+  tap "live";      expect "live 1" 3
+  for i in 1 2 3; do if on_screen "live 30"; then break; fi; swipe_points 200 700 200 250; done
+  expect "live 30" 3
   # round to the first page (the GPU view went; its frame hook too), past any pages after this one
   for i in 1 2 3 4; do tap "next"; sleep 1; if on_screen "A plain label."; then break; fi; done
   expect "A plain label." 3

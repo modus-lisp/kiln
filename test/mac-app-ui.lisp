@@ -7,8 +7,10 @@
 ;;;;   loaded into the app before its entry, with the storybook open (KILN_STORYBOOK=1):
 ;;;;     Contents/Resources/modus.args:  --core @../Resources/kiln.core --load PATH/test/mac-app-ui.lisp
 ;;;;                                     --load @../Resources/run.lisp
-;;;;   MAC_UI_SUITE=storybook (the default) or another suite below; MAC_UI_EXIT=1 quits the app at the end, its exit
-;;;;   code the number of failures.
+;;;;   MAC_UI_SUITE=storybook (the default) or another suite; MAC_UI_EXIT=1 quits the app at the end, its exit code
+;;;;   the number of failures.  The suites: storybook (its first two pages) and services, here; storybook-more (pages 3
+;;;;   to 8, more windows, glass) in mac-app-ui-pages.lisp; native and native-more (the app-grade kit: navigation,
+;;;;   tables, the browser, forms) in mac-app-ui-native.lisp -- load those after this file.
 ;;;;
 ;;;; Each line is PASS or FAIL and what; the last, "== N passed, M failed".  A step that waits waits up to a few
 ;;;; seconds, frame by frame -- the app runs on as it waits.

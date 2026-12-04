@@ -35,7 +35,8 @@
         (loop for n = (read-sequence buf in) while (plusp n) do (write-sequence buf out :end n))))))
 
 (defun %ipa (app ipa)
-  "APP (a device's, signed) as an .ipa at IPA: Payload/NAME.app/..., stored, the executable's mode kept."
+  "APP (a device's, signed) as an .ipa at IPA: Payload/NAME.app/..., deflated (cram, ~15 MB/s on modus: the world
+   and the executable go to an eighth and a fifth), the executable's mode kept."
   (let* ((app (string-right-trim "/" app))
          (leaf (subseq app (1+ (position #\/ app :from-end t))))
          (root (concatenate 'string app "/"))
@@ -49,7 +50,7 @@
             (if (char= (char f (1- (length f))) #\/)
                 (cram:zip-add-directory zw (format nil "Payload/~a/~a" leaf rel))
                 (cram:zip-add-file zw (format nil "Payload/~a/~a" leaf rel) f
-                                   :mode (if (string= rel "modus") #o755 #o644) :method :store))))
+                                   :mode (if (string= rel "modus") #o755 #o644)))))
         (cram:zip-finish zw)))
     (rename-file tmp ipa)
     (format t "~&sign: packaged ~a~%" ipa)))

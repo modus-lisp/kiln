@@ -7,7 +7,7 @@
 ;;;;
 ;;;;   kiln/main.lisp   boot/main.lisp: what `modus --kiln ...' runs
 ;;;;   kiln/src.pack    every file kiln needs, read from this workspace: boot/kiln.lisp,
-;;;;                    repos.lock, and cairn's closure -- cairn, seal, conch, cram,
+;;;;                    boot/run.lisp, repos.lock, and cairn's closure -- cairn, seal, conch, cram,
 ;;;;                    natrium (each repo's .asd files, LICENSE and src/)
 ;;;;
 ;;;; A pack is a run of entries, each a u32 path length, the path (ASCII, /-separated,
@@ -80,6 +80,7 @@
        (out (or (second args) (error "bundle: IN OUT")))
        (entries (append
                  (list (cons "kiln/boot/kiln.lisp" (merge-pathnames "boot/kiln.lisp" *kiln-dir*))
+                       (cons "kiln/boot/run.lisp" (merge-pathnames "boot/run.lisp" *kiln-dir*))
                        (cons "kiln/repos.lock" (merge-pathnames "repos.lock" *kiln-dir*)))
                  (loop for r in *closure* append (repo-files r))))
        (pack (pack-files entries))

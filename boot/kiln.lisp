@@ -3,7 +3,9 @@
 ;;;;   modus.exe --kiln windows      the workspace here, modus.exe built by modus, vessel's
 ;;;;                                 apps in the Start menu
 ;;;;   modus.exe --kiln sync         every repo in repos.lock here: clone what is missing,
-;;;;                                 fast-forward what is safe
+;;;;                                 fast-forward what is safe -- and kiln itself
+;;;;   modus.exe --kiln run NAME     NAME/bin/NAME from the workspace (boot/run.lisp)
+;;;;   modus.exe --kiln path         the workspace's checkouts, as a path
 ;;;;
 ;;;; bin/kiln does these with bash and git; this does them with cairn (git in Lisp, over
 ;;;; seal's TLS) and Windows' own calls, from inside the executable dist ships.  No git,
@@ -14,6 +16,7 @@
 (in-package "KILN")
 
 (defvar *org* "modus-lisp")
+(defvar *here* (truename *load-truename*))
 
 (defun note (fmt &rest args)
   (format t "~&kiln: ~?~%" fmt args)
@@ -76,7 +79,9 @@
       (error (e) (format nil "FAILED  ~a: ~a" name e)))))
 
 (defun sync (ws lock &key only)
-  (let ((names (or only (mapcar #'first (parse-lock lock)))))
+  (let ((names (or only
+                   ;; the lock is what kiln assembles, so kiln is not in it
+                   (adjoin "kiln" (mapcar #'first (parse-lock lock)) :test #'string=))))
     (note "syncing ~d repos from github.com/~a into ~a" (length names) *org* (win ws))
     (let ((failed 0))
       (dolist (n names)
@@ -266,7 +271,11 @@
         checkout with this modus.exe (two stages, about 20 minutes), install it as
         DIR\\vessel.exe (default %LOCALAPPDATA%\\Programs\\Vessel), and put Hello 3D,
         Storybook and chirp in the Start menu.  No administrator.
-  sync  Every repo in repos.lock, here: clone what is missing (with cairn, git in
+  run NAME [ARG ...]
+        Run NAME/bin/NAME from the workspace, when that is a Lisp script.
+  path [--bin]
+        The workspace's checkouts (or their bin directories), joined with semicolons.
+  sync  Every repo in repos.lock, and kiln, here: clone what is missing (with cairn, git in
         Lisp), fast-forward what is safe, leave anything else as it is.
   help  This.
 
@@ -280,6 +289,11 @@ The workspace is the current directory; --workspace=DIR before the command names
     (handler-case
         (let ((cmd (or (first args) "help")))
           (cond ((string= cmd "sync") (sync ws lock))
+                ((member cmd '("run" "path") :test #'string=)
+                 ;; run.lisp reads the command line itself, in Unicode
+                 (load (merge-pathnames "run.lisp" *here*))
+                 (let ((args (funcall (intern "ARGUMENTS" "KILN-RUN"))))
+                   (funcall (intern "MAIN" "KILN-RUN") args ws)))
                 ((string= cmd "windows") (windows ws lock (rest args)))
                 ((member cmd '("help" "--help" "-h") :test #'string=) (write-string *usage*))
                 (t (die "unknown command ~a (modus.exe --kiln help)" cmd))))

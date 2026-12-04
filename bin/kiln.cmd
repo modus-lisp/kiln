@@ -1,4 +1,7 @@
 @echo off
+REM run and path go first: delayed expansion would eat the ! in an argument.
+if /I "%~1"=="run" goto lisp
+if /I "%~1"=="path" goto lisp
 setlocal enabledelayedexpansion
 REM  kiln.cmd -- kiln's desktop viewer on Windows.
 REM
@@ -14,7 +17,10 @@ REM
 REM    kiln view [host] [port]      default 127.0.0.1 5901
 REM    kiln build-view              force a rebuild of glass-view.exe
 REM
-REM  Everything else -- build, run, config, bundle -- lives in bin/kiln on a
+REM    kiln run NAME [ARG ...]      WORKSPACE\NAME\bin\NAME, when that is a Lisp script
+REM    kiln path [--bin]            the org's checkouts (their bin directories), ;-joined
+REM
+REM  Those two need only modus (vessel.exe, or KILN_MODUS).  Everything else -- build, run, config, bundle -- lives in bin/kiln on a
 REM  POSIX box.
 
 set HERE=%~dp0
@@ -106,6 +112,36 @@ echo kiln on Windows -- the client half.
 echo.
 echo   kiln view [host] [port]    a native window onto a glass desktop
 echo   kiln build-view            rebuild glass-view.exe
+echo   kiln run NAME [ARG ...]    run NAME\bin\NAME from the workspace, under modus
+echo   kiln path [--bin]          the org's checkouts here, as a ;-joined list
 echo.
 echo Windows is a client here: build/run/config/bundle live in bin/kiln on POSIX.
 exit /b 0
+
+REM ---- run and path: boot\run.lisp, in the program's core when there is one ----
+:lisp
+setlocal DisableDelayedExpansion EnableExtensions
+for %%I in ("%~dp0..") do set "KILN=%%~fI"
+for %%I in ("%KILN%\..") do set "ROOT=%%~fI"
+if defined KILN_ROOT set "ROOT=%KILN_ROOT%"
+if defined MODUS_LISP set "ROOT=%MODUS_LISP%"
+set "KILN_ROOT=%ROOT%"
+set "MODUS=%LOCALAPPDATA%\Programs\Vessel\vessel.exe"
+if defined KILN_MODUS set "MODUS=%KILN_MODUS%"
+if not exist "%MODUS%" (
+  echo kiln: no modus at "%MODUS%" ^(set KILN_MODUS, or modus-kiln-windows-x64.exe --kiln windows^) 1>&2
+  exit /b 1
+)
+REM a core belongs to the modus.exe that saved it, so it is named by that file's size and time
+for %%F in ("%MODUS%") do set "KILN_RUN_CORE=%%~zF-%%~tF.core"
+set "KILN_RUN_CORE=%KILN_RUN_CORE:/=%"
+set "KILN_RUN_CORE=%KILN_RUN_CORE::=%"
+set "KILN_RUN_CORE=%KILN_RUN_CORE: =%"
+set "CORE=%ROOT%\.kiln\run\%~2\%KILN_RUN_CORE%"
+if /I "%~1"=="run" if exist "%CORE%" (
+  "%MODUS%" --core "%CORE:\=/%" --script "%KILN:\=/%/boot/run.lisp" %*
+  goto lispdone
+)
+"%MODUS%" --script "%KILN:\=/%/boot/run.lisp" %*
+:lispdone
+exit /b %ERRORLEVEL%

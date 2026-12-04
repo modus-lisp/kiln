@@ -21,10 +21,13 @@
 #   kiln lock             refresh repos.lock from the org's live refs
 #   kiln sync [DIR]       every org repo beside kiln: clone what is missing,
 #                         fast-forward what is safe to (--locked: only repos.lock's)
+#   kiln run NAME [ARG]   NAME/bin/NAME from the workspace, with those arguments
+#   kiln path [--bin]     the workspace's checkouts of the org (or their bin directories),
+#                         joined as PATH is
 #   kiln windows          on a Windows PC: build modus.exe with modus, install vessel's apps
 #                         (Hello 3D, Storybook, chirp) in the Start menu
 #
-# Env: KILN_HEAP, GLASS_DISPLAY, GLASS_APPS, GLASS_VOICE, GLASS_EARS.
+# Env: MODUS_LISP (run, path: the workspace), KILN_HEAP, GLASS_DISPLAY, GLASS_APPS, GLASS_VOICE, GLASS_EARS.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/.." && pwd -P)
@@ -3433,6 +3436,36 @@ cmd_sync() {
     bash "$ROOT/boot/sync.sh" "$dest" ${flags[@]+"${flags[@]}"}
 }
 
+# `kiln run NAME ...' is $MODUS_LISP/NAME/bin/NAME ...; boot/run.lisp is the same on Windows.
+cmd_run() {
+  local name=${1:-} ws=${MODUS_LISP:-$KILN_ROOT} p
+  [[ $name =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || die "run: NAME [ARG ...]"
+  shift
+  p=$ws/$name/bin/$name
+  [[ -d $ws/$name ]] || die "no $name in $ws (kiln sync)"
+  if [[ -x $p ]]; then exec "$p" "$@"; fi
+  [[ -f $p.lisp ]] || die "$name has no bin/$name"
+  have_sbcl || die "no sbcl on PATH (or KILN_SBCL is not executable)"
+  exec "$KILN_SBCL" --script "$p.lisp" "$@"
+}
+
+# Every checkout here with a remote in the org, as PATH is joined; --bin, their bin directories.
+cmd_path() {
+  local ws=${MODUS_LISP:-$KILN_ROOT} org=${MODUS_ORG:-modus-lisp} sub="" out="" d
+  case "$#:${1:-}" in
+    0:) ;;
+    1:--bin) sub=/bin ;;
+    *) die "path: unknown argument: $* (kiln path [--bin])" ;;
+  esac
+  for d in "$ws"/*/; do
+    d=${d%/}
+    grep -qsF -e "github.com/$org/" -e "github.com:$org/" "$d/.git/config" || continue
+    [[ -d $d$sub ]] || continue
+    out+=${out:+:}$d$sub
+  done
+  printf '%s\n' "$out"
+}
+
 cmd_windows() {
   # VESSEL'S APPS ON THIS WINDOWS PC, installed: modus.exe built from the workspace's modus checkout by modus itself
   # (dist's release builder; no SBCL), put in %LOCALAPPDATA%\Programs\Vessel as vessel.exe, and Hello 3D, the
@@ -3793,6 +3826,8 @@ case "${1:-}" in
   speech) shift; cmd_speech "$@" ;;
   lock)  shift; cmd_lock ;;
   sync)  shift; cmd_sync "$@" ;;
+  run)   shift; cmd_run "$@" ;;
+  path)  shift; cmd_path "$@" ;;
   windows) shift; cmd_windows "$@" ;;
   ""|-h|--help|help) usage ;;
   *) die "unknown command: $1 (try --help)" ;;

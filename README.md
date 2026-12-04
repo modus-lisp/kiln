@@ -115,6 +115,8 @@ since GitHub runs Linux only. kiln's own tests are `bin/test`.
 | `kiln ios`, `android`, `mac`, `t420` | the desk on a phone, a Mac app, a PC |
 | `kiln lock` | refresh `repos.lock` from the org's live refs |
 | `kiln sync [DIR]` | every org repo beside kiln: clone what's missing, fast-forward what's safe |
+| `kiln run NAME [ARG ...]` | `NAME/bin/NAME` from the workspace (`MODUS_LISP`, default kiln's parent) |
+| `kiln path [--bin]` | the workspace's checkouts (or their `bin`s), joined as the host joins a path |
 | `modus.exe --kiln sync` / `windows` | the same on Windows, with nothing else installed ([below](#on-windows-with-nothing-but-modusexe)) |
 
 ## The attestable image
@@ -320,6 +322,8 @@ safely. It leaves alone anything with uncommitted changes, a detached HEAD or a 
 with the executable it runs in, in two stages. It installs the result as
 `%LOCALAPPDATA%\Programs\Vessel\vessel.exe` and puts Hello 3D, Storybook and chirp in
 the Start menu. `--no-sync`, `--no-build` and `--dest=DIR` change those steps.
+`sync` fetches kiln too, so `kiln\bin\kiln.cmd run NAME` and `path` work from then on
+(`--kiln run` and `--kiln path` are the same, starting slower).
 `--workspace=DIR`, given before the command, names a workspace other than the current
 directory.
 

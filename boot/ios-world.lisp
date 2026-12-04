@@ -127,16 +127,16 @@
 ;; build that had chosen one would carry this Mac's key inside the app.
 (when (symbol-value (find-symbol "*LLM-AUTH-TOKEN*" "OPERANDI.LLM"))
   (error "kiln: operandi has an API key set while building the world; it would be saved into the app"))
-;; the camera (modus's host/ios/swift/Camera.swift): the storybook's camera story names its package
+;; the camera (the former Camera.swift): the storybook's camera story names its package
 (load (concatenate 'string *kiln-vessel* "/camera.lisp"))
 ;; Media's H.264 and HEVC in the platform's decoder (VideoToolbox, called from Lisp), reel where it declines
 (load (concatenate 'string *kiln-vessel* "/native-video.lisp"))
 ;; ...scaled by the decoder to what Media's player holds (its frame pool's largest picture): a 1080p film is a 6 MB
 ;; picture in RGB, the decoding worker's heap is 16, and the window it plays in is 400 points wide
 (setf kiln-native-video:*native-video-max* warp-media:*frame-pool-max*)
-;; the microphone's samples (modus's host/ios/swift/Microphone.swift), for the storybook's microphone story
+;; the microphone's samples (the former Microphone.swift), for the storybook's microphone story
 (load (concatenate 'string *kiln-vessel* "/microphone.lisp"))
-;; Now Playing and the media keys (modus's host/ios/swift/NowPlaying.swift), for the storybook's playing story
+;; Now Playing and the media keys (the former NowPlaying.swift), for the storybook's playing story
 (load (concatenate 'string *kiln-vessel* "/now-playing.lisp"))
 (load (concatenate 'string *kiln-vessel* "/ios-storybook.lisp"))
 (load (concatenate 'string *kiln-vessel* "/watch-storybook.lisp"))

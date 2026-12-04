@@ -67,7 +67,7 @@
 
 ;; THE NATIVE BRIDGES, as the phone's world has them (boot/ios-world.lisp): the wire format (modus net/term.lisp),
 ;; the Objective-C runtime (ios-objc.lisp, pseudo-syscall 1040), Lisp-calls-Swift (ios-swift.lisp, 1060: on the
-;; Mac its functions are modus's host/macos/swift/, the same names), and the storybook over them.
+;; Mac its functions are the former Swift components (modus's host/ios/swift, gone) , the same names), and the storybook over them.
 (defvar *kiln-modus* (let ((m (modus-int::%cli-getenv "KILN_MODUS")))
                        (if (and m (> (length m) 0)) m (concatenate 'string *kiln-root* "/modus"))))
 (defvar *term-cursor* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -80,9 +80,9 @@
 ;; GameController, UserNotifications, CoreLocation, CoreMotion, WatchConnectivity.  Before them all: it pushes
 ;; :KILN-C, which their Apple sections are read under
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
-;; the Mac's own: the window's title, chrome and size (modus's host/macos/swift/MacWindow.swift)
+;; the Mac's own: the window's title, chrome and size (the former MacWindow.swift)
 (load (concatenate 'string *kiln-vessel* "/mac-window.lisp"))
-;; ...and where the app was built with no Apple tool (modus's mvm/build-mac-app.lisp), the window itself, its input,
+;; ...and where the app was built with no Apple tool (vessel's host/build/build-mac-app.lisp), the window itself, its input,
 ;; its menus and the calls above, made here in Lisp (vessel's mac-host.lisp); elsewhere it leaves them to the host
 (load (concatenate 'string *kiln-vessel* "/mac-host.lisp"))
 ;; ...and there, the native components over the desk, AppKit's, from Lisp (vessel's mac-ui.lisp)
@@ -99,16 +99,16 @@
 ;; the storybook's GPU and speech stories name these packages (their Swift halves are not on the Mac yet)
 (load (concatenate 'string *kiln-vessel* "/gpu.lisp"))
 (load (concatenate 'string *kiln-vessel* "/speech.lisp"))
-;; the camera (modus's host/ios/swift/Camera.swift): the storybook's camera story names its package
+;; the camera (the former Camera.swift): the storybook's camera story names its package
 (load (concatenate 'string *kiln-vessel* "/camera.lisp"))
 ;; Media's H.264 and HEVC in the platform's decoder (VideoToolbox, called from Lisp), reel where it declines
 (load (concatenate 'string *kiln-vessel* "/native-video.lisp"))
 ;; ...scaled by the decoder to what Media's player holds (its frame pool's largest picture), as on the phone: a
 ;; full-size 1080p film ran even this desk's heap out (GC: HEAP EXHAUSTED, measured)
 (setf kiln-native-video:*native-video-max* warp-media:*frame-pool-max*)
-;; the microphone's samples (modus's host/ios/swift/Microphone.swift), for the storybook's microphone story
+;; the microphone's samples (the former Microphone.swift), for the storybook's microphone story
 (load (concatenate 'string *kiln-vessel* "/microphone.lisp"))
-;; Now Playing and the media keys (modus's host/ios/swift/NowPlaying.swift), for the storybook's playing story
+;; Now Playing and the media keys (the former NowPlaying.swift), for the storybook's playing story
 (load (concatenate 'string *kiln-vessel* "/now-playing.lisp"))
 (load (concatenate 'string *kiln-vessel* "/ios-storybook.lisp"))
 

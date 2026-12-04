@@ -5,7 +5,7 @@
 ;;;; parallax), in a "brand assets" set beside the Top Shelf's banners.  From one square picture: the BACK layer is
 ;;;; the picture blown up past the edges and blurred, a field of its own colours; the FRONT is the picture itself,
 ;;;; its corners rounded as iOS rounds them, with a soft shadow, on clear.  The Top Shelf banners are the two
-;;;; flattened, the picture smaller.  bin/kiln runs it for a TV's build, and modus's host/ios/build-ios.sh compiles
+;;;; flattened, the picture smaller.  bin/kiln runs it for a TV's build, and vessel's host/ios/build-ios.sh compiles
 ;;;; the catalog (MODUS_IOS_TV_ASSETS).  The pictures are pigment's PNGs; the drawing is here.
 
 (require :asdf)

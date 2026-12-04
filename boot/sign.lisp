@@ -1,4 +1,4 @@
-;;;; sign.lisp -- sign an app bundle (or a lone executable) with no Apple tool: modus's mvm/macho-sign.lisp writes the
+;;;; sign.lisp -- sign an app bundle (or a lone executable) with no Apple tool: vessel's host/build/macho-sign.lisp writes the
 ;;;; signature, vessel's darwin-sign.lisp has the keychain's identity sign it (the key never leaves the keychain).
 ;;;; kiln mac build runs it on kiln's signer (a modus CLI, kept signed by the same identity, so the
 ;;;; keychain's Always Allow holds from one build to the next):
@@ -26,7 +26,8 @@
 (asdf:load-system "cram")                         ; the .ipa's zip (read before it is asked for)
 
 (load (concatenate 'string (%env "KILN_VESSEL" (concatenate 'string *kiln-root* "/vessel/src")) "/darwin-c.lisp"))
-(load (concatenate 'string (%env "KILN_MODUS" (concatenate 'string *kiln-root* "/modus")) "/mvm/macho-sign.lisp"))
+;; the signer's Mach-O half: vessel's host/build/macho-sign.lisp (KILN_VESSEL is vessel's src/)
+(load (concatenate 'string (%env "KILN_VESSEL" (concatenate 'string *kiln-root* "/vessel/src")) "/../host/build/macho-sign.lisp"))
 (load (concatenate 'string (%env "KILN_VESSEL" (concatenate 'string *kiln-root* "/vessel/src")) "/darwin-sign.lisp"))
 
 (defun %copy (from to)

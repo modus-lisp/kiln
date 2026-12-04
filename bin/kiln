@@ -1563,8 +1563,8 @@ kiln ios serve — install the last --ota builds on a phone over the network (bi
   --device=ID  which iPhone (`xcrun devicectl list devices`); implies device
   --reuse      keep the modus build and snapshot from last time; repackage only
   --reuse-modus  keep the modus build; load and snapshot the world again
-  --no-tools   (sim, device, tv, tv-device) make the app with no Apple tool: modus's mvm/build-ios-app.lisp writes the executable, its
-               host compiled from Lisp (host/ios/shim-ios.lisp), and the bundle; the screen and input are the
+  --no-tools   (sim, device, tv, tv-device) make the app with no Apple tool: vessel's host/build/build-ios-app.lisp writes the executable, its
+               host compiled from Lisp (vessel's host/ios/shim-ios.lisp), and the bundle; the screen and input are the
                image's own (vessel's darwin-host.lisp).  A device's runs in place, its world's compiled code in a
                segment of its own, and kiln's signer signs it (boot/sign.lisp: the keychain's identity, the
                provisioning profile found in Lisp; the keychain asks once).  With --ota, the .ipa as well.
@@ -1687,11 +1687,11 @@ USAGE
     if [[ ${notools:-0} == 1 ]]; then
       # with no Apple tool: modus's Lisp-built CLI, which runs the image slid as the clang-built runner does
       ( cd "$modus" && env MODUS_MACOS_IMAGE="$out/modus.elf" MODUS_MACOS_OUT="$out/modus-mac" \
-          MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 4096 --script mvm/build-macos-cli.lisp ) \
+          MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 4096 --script "$VESSEL/host/build/build-macos-cli.lisp" ) \
         > "$out/runner.log" 2>&1 || die "kiln ios: the macOS runner failed — see $out/runner.log"
       chmod +x "$out/modus-mac"
     else
-      ( cd "$modus" && host/macos/build-macos.sh "$out/modus.elf" "$out/modus-mac" ) \
+      ( cd "$modus" && "$VESSEL/host/macos/build-macos.sh" "$out/modus.elf" "$out/modus-mac" ) \
         > "$out/runner.log" 2>&1 || die "kiln ios: the macOS runner failed — see $out/runner.log"
     fi
   fi
@@ -1791,7 +1791,7 @@ USAGE
         MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
         MODUS_IOS_ICON="$icon" MODUS_IOS_FILES="$out/kiln.core $out/modus.args $out/media $out/fonts" \
         MODUS_NATRIUM="$KILN_ROOT/natrium" \
-        sbcl --dynamic-space-size 8192 --script mvm/build-ios-app.lisp ) > "$out/package.log" 2>&1 ||
+        sbcl --dynamic-space-size 8192 --script "$VESSEL/host/build/build-ios-app.lisp" ) > "$out/package.log" 2>&1 ||
       die "kiln ios: packaging failed -- see $out/package.log"
     note "app       $out/Modus-$kind.app (no Apple tool)"
     if [[ $kind == device || $kind == tv-device || $kind == watch-device ]]; then
@@ -1860,7 +1860,7 @@ USAGE
       MODUS_IOS_ICON="$icon" MODUS_IOS_ICON_DARK="$icon_dark" MODUS_IOS_TV_ASSETS="$tv_assets" \
       MODUS_IOS_URL_SCHEME="$url_scheme" MODUS_IOS_OPENS="$opens" \
       MODUS_IOS_FILES="$out/kiln.core $out/modus.args $out/media $out/fonts" \
-      host/ios/build-ios.sh "$out/modus.elf" "$out/Modus-$kind.app" "$ios_kind" "$ident" "$profile" ) \
+      "$VESSEL/host/ios/build-ios.sh" "$out/modus.elf" "$out/Modus-$kind.app" "$ios_kind" "$ident" "$profile" ) \
     > "$out/package.log" 2>&1 || die "kiln ios: packaging failed — see $out/package.log"
   note "app       $out/Modus-$kind.app"
   [[ $kind == device ]] && check_device_layout "$out/Modus-device.app/modus"
@@ -1966,7 +1966,7 @@ cmd_android() {
   #      on an aarch64 Linux host, compiles it to native code and saves a
   #      snapshot: this machine if it is one, else --builder=USER@HOST (over
   #      ssh), else qemu-aarch64 here (slow);
-  #   3. the APK is modus's host/android launcher + the image + the snapshot,
+  #   3. the APK is vessel's host/android launcher + the image + the snapshot,
   #      args and media as assets.  On the phone the launcher runs the image as
   #      a child process and is its screen, touch and speaker.
   local install=0 reuse=0 serial="" autoplay="" builder=${KILN_ANDROID_BUILDER:-}
@@ -2005,7 +2005,7 @@ USAGE
   done
   command -v sbcl >/dev/null || die "kiln android: needs sbcl (modus is built with it)"
   local modus=${KILN_MODUS:-$KILN_ROOT/modus}
-  [[ -f $modus/host/android/build-apk.sh ]] || die "kiln android: no modus checkout with host/android at $modus (set KILN_MODUS)"
+  [[ -f $VESSEL/host/android/build-apk.sh ]] || die "kiln android: no vessel checkout with host/android at $VESSEL (set KILN_VESSEL)"
   local ql=${KILN_QL:-$HOME/quicklisp/dists/quicklisp/software}
   local out=$KILN_STATE/android
   local clang=${CLANG:-clang}
@@ -2083,7 +2083,7 @@ USAGE
   ( cd "$modus" && PATH="$lld_dir:$PATH" CLANG="$clang" ANDROID_BUILD_TOOLS="$sdk/build-tools" \
       ANDROID_JAR="$sdk/android.jar" NDK_SYSROOT="$sdk/sysroot" MODUS_ANDROID_ASSETS="$assets" \
       MODUS_ANDROID_KEYSTORE="$KILN_STATE/android-debug.keystore" \
-      host/android/build-apk.sh "$out/modus.elf" "$out/Modus.apk" ) > "$out/package.log" 2>&1 ||
+      "$VESSEL/host/android/build-apk.sh" "$out/modus.elf" "$out/Modus.apk" ) > "$out/package.log" 2>&1 ||
     die "kiln android: packaging failed — see $out/package.log"
   note "app       $out/Modus.apk"
 
@@ -3567,10 +3567,10 @@ cmd_lock() {
 #   --url-scheme=S   links S://... open the app, and its Lisp hears them (kiln-mac:on-open); the desk's is modus
 #   --opens=UTIS     what the Finder offers to open with it (Open With), as UTIs, comma-separated -- the desk's are
 #                    audio, video, images and PDFs; never taking a type over from the app that has it
-#   The app is made with no Apple tool at all: modus's mvm/build-mac-app.lisp writes the executable, its
+#   The app is made with no Apple tool at all: vessel's host/build/build-mac-app.lisp writes the executable, its
 #                    Info.plist and its icon, the image makes its window and components itself (vessel's
 #                    mac-host.lisp, mac-ui.lisp ...), and kiln's signer signs it (boot/sign.lisp: modus's
-#                    mvm/macho-sign.lisp, the keychain's identity by vessel's darwin-sign.lisp -- MODUS_MAC_IDENTITY
+#                    host/build/macho-sign.lisp, the keychain's identity by vessel's darwin-sign.lisp -- MODUS_MAC_IDENTITY
 #                    names it, "Apple Development" by default).  The first build asks for the keychain once.
 #                    (--no-tools, which asked for this before it was the only way, is still accepted.)
 # THE MODUS IMAGE IS REUSED: a build records which modus source it came from (its tracked Lisp, committed or not --
@@ -3579,8 +3579,8 @@ cmd_lock() {
 # bundle it ships in, every time.
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
-# KILN'S SIGNER: a modus CLI made with no Apple tool (modus's mvm/build-macos-cli.lisp) that runs boot/sign.lisp --
-# modus's mvm/macho-sign.lisp, the keychain's identity by vessel's darwin-sign.lisp.  Built once and kept: the
+# KILN'S SIGNER: a modus CLI made with no Apple tool (vessel's host/build/build-macos-cli.lisp) that runs boot/sign.lisp --
+# vessel's host/build/macho-sign.lisp, the keychain's identity by vessel's darwin-sign.lisp.  Built once and kept: the
 # keychain asks the person once before it may use the signing key, and "Always Allow" holds for a program signed by
 # the same team and identifier, which this one is -- it signs itself the first time.  It is the Mac's layout, run where
 # it is linked (dependable, where a slid image is not always): kiln mac's image if there is one, else its own, built
@@ -3593,7 +3593,7 @@ kiln_signer() {
     note "building kiln's signer (a modus CLI, once)" >&2
     [[ -f $image ]] || image=""                     # build-macos-cli.lisp builds the Mac's image itself
     ( cd "$modus" && env ${image:+MODUS_MACOS_IMAGE="$image"} MODUS_MACOS_OUT="$signer.new" \
-        MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 16384 --script mvm/build-macos-cli.lisp ) \
+        MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 16384 --script "$VESSEL/host/build/build-macos-cli.lisp" ) \
       > "$dir/build.log" 2>&1 || die "kiln: the signer did not build -- see $dir/build.log"
     chmod +x "$signer.new"
     env "${KILN_SIGN_ENV[@]}" SIGN_PATH="$signer.new" SIGN_ID=org.modus-lisp.modus-sign SIGN_EXE=1 \
@@ -3726,7 +3726,7 @@ cmd_mac() {
   else
     note "modus unchanged since its last build: reusing its image (--rebuild builds it anyway)"
   fi
-  # THE APP'S NAME, identity and icon, in its bundle (modus's mvm/build-mac-app.lisp)
+  # THE APP'S NAME, identity and icon, in its bundle (vessel's host/build/build-mac-app.lisp)
   [[ -n $icon ]] && icon=$(cd "$(dirname "$icon")" && pwd)/$(basename "$icon")
   # what it opens: the desk, by default, links modus://... and media files; another app what it says
   # (plain IFs: a substitution whose test fails ends the script, under set -e)
@@ -3739,7 +3739,7 @@ cmd_mac() {
   ( cd "$modus" && env MODUS_MAC_NAME="${name:-${app_name:-modus}}" \
       MODUS_MAC_BUNDLE_ID="${bundle_id:-org.modus-lisp.${app_name:-modus}}" MODUS_MAC_ICON="$icon" \
       MODUS_MAC_URL_SCHEME="$url_scheme" MODUS_MAC_OPENS="$opens" MODUS_MAC_IMAGE="$out/modus.elf" MODUS_MAC_APP="$app" \
-      MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 8192 --script mvm/build-mac-app.lisp ) \
+      MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 8192 --script "$VESSEL/host/build/build-mac-app.lisp" ) \
     > "$out/runner.log" 2>&1 || die "kiln mac: the window host failed -- see $out/runner.log"
   mkdir -p "$res"
   # THE WORLD, from source, then saved: the loader runs to save-and-die, so the commands come from a file and
@@ -3755,7 +3755,7 @@ cmd_mac() {
   [[ -f $res/kiln.core ]] || die "kiln mac: ${app_name:-the desk} did not save -- see $out/save.log"
   printf '%s\n' "$entry" > "$res/run.lisp"
   # WHAT THE APP RUNS when it is opened with no arguments -- from the Finder, the Dock, `open' -- one per line, @ a
-  # path from the executable (modus's host/macos/modus-shim.c reads Resources/modus.args)
+  # path from the executable (vessel's host/macos/modus-shim.c reads Resources/modus.args)
   printf '%s\n' --core @../Resources/kiln.core --load @../Resources/run.lisp > "$res/modus.args"
   # THE SAMPLE MEDIA, as kiln ios ships them: a film, a film with sound, and kiln's test pattern (a 440 Hz beep a
   # second, FLAC).  The desk copies them into its own media folder, Samples, the first time it starts.

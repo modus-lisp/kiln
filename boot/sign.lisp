@@ -86,11 +86,16 @@
         (if (kiln-sign:signing-identity identity)
             (cond (exe (kiln-sign:sign-exe path :identifier id :identity identity))
                   (profile
-                   (let ((ents (modus.macho-sign:profile-get (modus.macho-sign:profile profile) "Entitlements")))
+                   (let* ((pl (modus.macho-sign:profile profile))
+                          (ents (modus.macho-sign:profile-get pl "Entitlements")))
                      (%copy profile (concatenate 'string (string-right-trim "/" path) "/embedded.mobileprovision"))
                      (kiln-sign:sign-app path :identifier id :identity identity
                                               :entitlements (modus.macho-sign:plist-xml ents)
-                                              :entitlements-der (modus.macho-sign:entitlements-der-blob ents))))
+                                              :entitlements-der (modus.macho-sign:entitlements-der-blob ents)
+                                              ;; one of the certificates the profile lets sign: never an expired one
+                                              :certificates (mapcar #'second
+                                                                    (rest (modus.macho-sign:profile-get
+                                                                           pl "DeveloperCertificates"))))))
                   (t (kiln-sign:sign-app path :identifier id :identity identity)))
             (progn
               (format t "~&sign: no ~a identity in the keychain: signing ~a ad hoc~%" identity path)

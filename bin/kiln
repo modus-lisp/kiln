@@ -1800,7 +1800,7 @@ USAGE
     done
     die "kiln ios: the watch would not launch the app (is it awake and unlocked?)"
   fi
-  if [[ $kind == watch ]]; then
+  if [[ $kind == watch && ${notools:-0} != 1 ]]; then
     ( cd "$modus" && MODUS_CORE="$out/kiln.core" MODUS_WATCH_BUNDLE_ID="$bundle_id.watch" \
         MODUS_WATCH_FILES="$out/kiln.core $out/modus.args" \
         host/watch/build-watch.sh "$out/modus.elf" "$out/Modus-watch.app" ) \
@@ -1808,7 +1808,7 @@ USAGE
     note "app       $out/Modus-watch.app"
     [[ $install == 1 ]] || return 0
     local watch
-    watch=$(xcrun simctl list devices booted 2>/dev/null | awk -F'[()]' '/Watch/ { print $2; exit }')
+    watch=$(xcrun simctl list devices booted 2>/dev/null | grep 'Watch' | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -1)   # the UDID: a name has parentheses of its own ("(46mm)")
     [[ -n $watch ]] || die "kiln ios: no Apple Watch Simulator is booted"
     xcrun simctl install "$watch" "$out/Modus-watch.app" || die "kiln ios: install on the watch Simulator failed"
     xcrun simctl launch "$watch" "$bundle_id.watch" >/dev/null && note "launched in the watch Simulator ($watch)"
@@ -1824,14 +1824,17 @@ USAGE
   # host compiled from Lisp, the bundle written by the same script -- the image placed at a slide, as the Mac runner
   # places it, with its world beside it
   if [[ ${notools:-0} == 1 ]]; then
-    [[ $kind == watch* ]] && die "kiln ios: --no-tools makes a phone's or a TV's app (sim, device, tv, tv-device), so far"
+    [[ $kind == watch-device ]] && die "kiln ios: --no-tools makes a phone's, a TV's or the watch Simulator's app, so far"
     local device_env=()
+    # the watch Simulator's: watchOS's own UIKit (modus's MODUS_IOS_WATCH), its image up at 12 GB, run where linked
+    [[ $kind == watch ]] && device_env+=(MODUS_IOS_WATCH=1 MODUS_IOS_SLIDE=0)
     [[ $kind == device || $kind == tv-device ]] && device_env=(MODUS_IOS_DEVICE=1 MODUS_CORE="$out/kiln.core")
     # a TV's: the TV's platform and plist, the remote; its Simulator's image is up at 12 GB (above), run where linked
     [[ $kind == tv* ]] && device_env+=(MODUS_IOS_TV=1)
     [[ $kind == tv ]] && device_env+=(MODUS_IOS_SLIDE=0)
     ( cd "$modus" && env ${device_env[@]+"${device_env[@]}"} MODUS_IOS_IMAGE="$out/modus.elf" MODUS_IOS_APP="$out/Modus-$kind.app" \
-        MODUS_IOS_BUNDLE_ID="$bundle_id" MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
+        MODUS_IOS_BUNDLE_ID="$([[ $kind == watch ]] && echo "$bundle_id.watch" || echo "$bundle_id")" \
+        MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
         MODUS_IOS_ICON="$icon" MODUS_IOS_FILES="$out/kiln.core $out/modus.args $out/media $out/fonts" \
         MODUS_NATRIUM="$KILN_ROOT/natrium" \
         sbcl --dynamic-space-size 8192 --script mvm/build-ios-app.lisp ) > "$out/package.log" 2>&1 ||
@@ -1854,6 +1857,16 @@ USAGE
     fi
     if [[ $kind == sim ]]; then
       [[ $install == 1 ]] && xcrun simctl install booted "$out/Modus-$kind.app" && xcrun simctl launch booted "$bundle_id" >/dev/null
+      return 0
+    fi
+    if [[ $kind == watch ]]; then
+      if [[ $install == 1 ]]; then
+        local watch
+        watch=$(xcrun simctl list devices booted 2>/dev/null | grep 'Watch' | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -1)   # the UDID: a name has parentheses of its own ("(46mm)")
+        [[ -n $watch ]] || die "kiln ios: no Apple Watch Simulator is booted"
+        xcrun simctl install "$watch" "$out/Modus-watch.app" || die "kiln ios: install on the watch Simulator failed"
+        xcrun simctl launch "$watch" "$bundle_id.watch" >/dev/null && note "launched in the watch Simulator ($watch)"
+      fi
       return 0
     fi
   else

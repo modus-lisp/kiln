@@ -90,9 +90,8 @@ tap "Close";         expect "nav: closed" 5                 # the sheet's own cl
 
 to_story "tabs";     expect "tab 0" 3
 tap "open tabs";     expect "first tab" 5
-swipe_points 104 180 104 60; expect "tab 1" 5               # a vertical page: the next tab, a :select event
-expect "second tab" 3
-tap "Close";         expect_not "second tab" 5
+swipe_points 104 180 104 60; expect "second tab" 5          # a vertical page: the next tab
+tap "Close";         expect "tab 1" 5                       # the :select it sent, read out behind the full-screen tabs
 
 to_story "date";     expect "date: unchanged" 3
 shot watch-date

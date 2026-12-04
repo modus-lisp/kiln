@@ -1521,12 +1521,12 @@ cmd_ios() {
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
     case $arg in
-      sim|device|watch|watch-device|tv|tv-device) kind=$arg ;;
+      sim|device|watch|tv|tv-device) kind=$arg ;;
       serve)      KILN_STATE=$KILN_STATE exec python3 "$ROOT/bin/kiln-ota-serve.py" ;;
       --ota)      ota=1; kind=device ;;
       --app)      app=${val:?--app=NAME} ;;
       --install)  install=1 ;;
-      --device)   dev=${val:?--device=ID}; install=1; [[ $kind == watch-device || $kind == tv-device ]] || kind=device ;;
+      --device)   dev=${val:?--device=ID}; install=1; [[ $kind == tv-device ]] || kind=device ;;
       --reuse)    reuse=1 ;;
       --reuse-modus) reuse=2 ;;
       --identity) ident=${val:?--identity=NAME} ;;
@@ -1535,14 +1535,13 @@ cmd_ios() {
       --no-tools) notools=1 ;;
       -h|--help)
         cat >&2 <<'USAGE'
-kiln ios [sim|device|watch|watch-device|tv|tv-device] [--install] [--device=ID] [--ota] [--reuse]
+kiln ios [sim|device|watch|tv|tv-device] [--install] [--device=ID] [--ota] [--reuse]
          [--identity=NAME] [--profile=FILE] [--autoplay=FILE] — the iPhone app, built here.
 kiln ios serve — install the last --ota builds on a phone over the network (bin/kiln-ota-serve.py).
 
   sim          (default) an app for the iOS Simulator
-  watch        an app for the watchOS Simulator: the watch's storybook (vessel/src/watch-storybook.lisp)
-  watch-device an app for a real watch (arm64_32): the storybook alone, in a slim world (boot/watch-world.lisp),
-               signed with your development identity; --install puts it on the paired watch (awake)
+  watch        an app for the watchOS Simulator: the watch's storybook (vessel/src/watch-storybook.lisp), always
+               made with no Apple tool (watchOS's own UIKit, from Lisp)
   tv           an app for the tvOS Simulator: the phone's app (the desk, or --app=NAME) on a TV, driven by the
                remote (arrows, Select = Return, Back = Escape, Play/Pause = Space)
   tv-device    the same for a real Apple TV, signed like device; --install puts it on the paired TV (awake)
@@ -1561,7 +1560,7 @@ kiln ios serve — install the last --ota builds on a phone over the network (bi
   --device=ID  which iPhone (`xcrun devicectl list devices`); implies device
   --reuse      keep the modus build and snapshot from last time; repackage only
   --reuse-modus  keep the modus build; load and snapshot the world again
-  --no-tools   (sim, device) make the app with no Apple tool: modus's mvm/build-ios-app.lisp writes the executable, its
+  --no-tools   (sim, device, tv, tv-device) make the app with no Apple tool: modus's mvm/build-ios-app.lisp writes the executable, its
                host compiled from Lisp (host/ios/shim-ios.lisp), and the bundle; the screen and input are the
                image's own (vessel's darwin-host.lisp).  A device's runs in place, its world's compiled code in a
                segment of its own, and kiln's signer signs it (boot/sign.lisp: the keychain's identity, the
@@ -1585,7 +1584,7 @@ USAGE
   local ql=${KILN_QL:-$HOME/quicklisp/dists/quicklisp/software}
   local out=$KILN_STATE/ios bundle_id=${MODUS_IOS_BUNDLE_ID:-org.modus-lisp.modus} app_name=modus entry='(kiln-ios-main)'
   # ANOTHER APP on the same runtime and layout: its own world, entry point, bundle id and name, built beside
-  local app_world="" rotates=0 icon="" icon_dark="" watch_world="" watch_entry=""
+  local app_world="" rotates=0 icon="" icon_dark=""
   # THE DESK'S LINKS AND FILES, as the Mac's: modus://... opens it, and Files' Open In and a share sheet's Copy To
   # offer it audio, video, pictures and PDFs, which Media opens.  An app (NAME/kiln-app.sh) sets its own, or none.
   local url_scheme=modus opens=public.audio,public.movie,public.image,com.adobe.pdf
@@ -1594,19 +1593,19 @@ USAGE
     "") ;;
     # hello, world in 3D (vessel's hello3d.lisp): the GPU, a game controller, sound in 3D, and two thumbs on the glass
     hello3d) out=$KILN_STATE/hello3d bundle_id=${MODUS_IOS_BUNDLE_ID:-org.modus-lisp.hello3d} app_name="Hello 3D"
-             entry='(hello3d:main :touch t)' app_world=hello3d-world.lisp rotates=1
-             # and its watch app (watch-device): the watch's sensors, sent to the phone as it plays
-             watch_world=hello3d-watch-world.lisp watch_entry='(kiln-hello3d-watch:run)' ;;
+             entry='(hello3d:main :touch t)' app_world=hello3d-world.lisp rotates=1 ;;
     # AN APP FROM ITS OWN REPO: NAME/kiln-app.sh, beside kiln, says how it is built (its world lives there too)
     *) [[ -f $KILN_ROOT/$app/kiln-app.sh ]] || die "kiln ios: no app named $app (no $KILN_ROOT/$app/kiln-app.sh)"
        # shellcheck disable=SC1090
        source "$KILN_ROOT/$app/kiln-app.sh" ;;
   esac
-  [[ -z $app || $kind == sim || $kind == device || $kind == tv* || ( $kind == watch-device && -n $watch_world ) ]] ||
-    die "kiln ios: --app is for the phone or TV (sim, device, tv, tv-device), or watch-device for an app with a watch app"
+  [[ -z $app || $kind == sim || $kind == device || $kind == tv* ]] ||
+    die "kiln ios: --app is for the phone or TV (sim, device, tv, tv-device)"
+  # THE WATCH'S APP is made with no Apple tool, always: its Swift host is gone
+  [[ $kind == watch ]] && notools=1
   # THE LAYOUT, at about 4 GB: the phone's launchd refuses the image's reservations up near 13 GB (ENOMEM at
   # spawn), and accepts them at 4.25 GB.  The Mac runner slides it by 12 GB, past the Mac's shared cache.
-  # THE WATCH's is up at 12 GB (host/watch/build-watch.sh), a build of its own: the watch Simulator's dyld maps
+  # THE WATCH's is up at 12 GB, a build of its own: the watch Simulator's dyld maps
   # its shared cache privately from 6 GB to past 9 GB, over the phone's heap and arena ("no dyld cache", and
   # SwiftUI is not found) and over an image at 9 GB.  The slides below find it room on the Mac.  Overridable
   # per build.
@@ -1638,19 +1637,6 @@ USAGE
     code_base=300010000 conv_delta=2FA000000 heap_base=33A000000 arena_base=3AC000000
     # and its own FASL cache: one the phone's image recorded faults when this one replays it
     fasl_dir=$out/fasl
-  fi
-  # A REAL WATCH (arm64_32: 4 GB of address space, ~300 MB of memory): a compact layout, linked above 4 GB
-  # and placed below 340 MB (build-watch.sh device), with a 17 MB runtime region, 80 MB semispaces (a hosted
-  # core must have more than 64: hosted-sync.lisp %CORE-GEOMETRY-OK-P), a 32 MB arena and the TSD key a 4-byte
-  # slot needs -- modus docs/macos-hosting.md, "On a real watch".  And a slim world: the storybook alone (the
-  # phone's snapshot is 200 MB).
-  if [[ $kind == watch-device ]]; then
-    out=$KILN_STATE/watch-device fasl_dir=$KILN_STATE/watch-device/fasl world=watch-world.lisp
-    # an app's watch app: its own world, built beside the storybook's, and the phone app its companion
-    if [[ -n $app ]]; then out=$KILN_STATE/$app-watch fasl_dir=$KILN_STATE/$app-watch/fasl world=$watch_world; fi
-    code_base=300010000 conv_delta=2F5000000 heap_base=306000000 arena_base=312000000
-    heap_size=B000000 midpoint=5000000
-    layout_extra="MODUS_REGION_SIZE=1100000 MODUS_JIT_ARENA_SIZE=2000000 MODUS_DARWIN_TSD_KEY=150"
   fi
   # A TV runs the phone's image and world as they are (the same layout fits: an Apple TV is an A12 or later, as
   # a phone, with the same address-space limits); only the app around them differs.  Its own directory, so a
@@ -1723,8 +1709,6 @@ USAGE
   # What the app runs: the snapshot, then the entry point (vessel/src/ios.lisp).
   if [[ $kind == watch ]]; then
     printf '%s\n' --core @kiln.core --eval '(kiln-watch-main)' > "$out/modus.args"
-  elif [[ $kind == watch-device ]]; then
-    printf '%s\n' --core @kiln.core --eval "${watch_entry:-(kiln-watch-run)}" > "$out/modus.args"   # vessel/src/watch.lisp
   elif [[ -n $autoplay && -z $app ]]; then
     printf '%s\n' --core @kiln.core --eval "(kiln-ios-main :autoplay \"$autoplay\")" > "$out/modus.args"
   else
@@ -1746,8 +1730,7 @@ USAGE
   cp "$KILN_ROOT/scribe/fonts/"Noto*.ttf "$out/fonts/" 2>/dev/null || true
 
   local app_id=$bundle_id
-  [[ $kind == watch-device ]] && app_id=$bundle_id.watch
-  if [[ ${notools:-0} != 1 ]] && [[ $kind == device || $kind == watch-device || $kind == tv-device ]]; then
+  if [[ ${notools:-0} != 1 ]] && [[ $kind == device || $kind == tv-device ]]; then
     if [[ -z $ident ]]; then
       ident=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ { print $2; exit }')
       [[ -n $ident ]] || die "kiln ios: no Apple Development signing identity (Xcode > Settings > Accounts)"
@@ -1772,59 +1755,12 @@ USAGE
   fi
 
   note "packaging the $kind app"
-  if [[ $kind == watch-device ]]; then
-    ( cd "$modus" && MODUS_CORE="$out/kiln.core" MODUS_WATCH_BUNDLE_ID="$app_id" \
-        MODUS_WATCH_COMPANION="${app:+$bundle_id}" MODUS_WATCH_NAME="${app:+$app_name}" \
-        MODUS_WATCH_FILES="$out/kiln.core $out/modus.args" \
-        host/watch/build-watch.sh "$out/modus.elf" "$out/Modus-watch.app" device "$ident" "$profile" ) \
-      > "$out/package.log" 2>&1 || die "kiln ios: packaging failed — see $out/package.log"
-    note "app       $out/Modus-watch.app"
-    [[ $install == 1 ]] || return 0
-    # The paired watch, over the network through its phone.  ASLEEP it refuses launches and drops off the network,
-    # so both steps retry for a few minutes: raise your wrist.
-    if [[ -z $dev ]]; then
-      dev=$(xcrun devicectl list devices 2>/dev/null | awk '/Apple Watch/ && /physical/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) { print $i; exit } }')
-      [[ -n $dev ]] || die "kiln ios: no paired Apple Watch — pair one with the phone, or pass --device=ID"
-    fi
-    local i
-    for i in $(seq 1 20); do
-      xcrun devicectl device install app --device "$dev" "$out/Modus-watch.app" >/dev/null 2>&1 && break
-      [[ $i == 1 ]] && note "the watch is not answering: wake it (raise your wrist)"
-      sleep 10
-    done
-    [[ $i -lt 20 ]] || die "kiln ios: install on the watch $dev failed"
-    for i in $(seq 1 20); do
-      xcrun devicectl device process launch --terminate-existing --device "$dev" "$app_id" >/dev/null 2>&1 &&
-        { note "launched on the watch $dev"; return 0; }
-      sleep 10
-    done
-    die "kiln ios: the watch would not launch the app (is it awake and unlocked?)"
-  fi
-  if [[ $kind == watch && ${notools:-0} != 1 ]]; then
-    ( cd "$modus" && MODUS_CORE="$out/kiln.core" MODUS_WATCH_BUNDLE_ID="$bundle_id.watch" \
-        MODUS_WATCH_FILES="$out/kiln.core $out/modus.args" \
-        host/watch/build-watch.sh "$out/modus.elf" "$out/Modus-watch.app" ) \
-      > "$out/package.log" 2>&1 || die "kiln ios: packaging failed — see $out/package.log"
-    note "app       $out/Modus-watch.app"
-    [[ $install == 1 ]] || return 0
-    local watch
-    watch=$(xcrun simctl list devices booted 2>/dev/null | grep 'Watch' | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' | head -1)   # the UDID: a name has parentheses of its own ("(46mm)")
-    [[ -n $watch ]] || die "kiln ios: no Apple Watch Simulator is booted"
-    xcrun simctl install "$watch" "$out/Modus-watch.app" || die "kiln ios: install on the watch Simulator failed"
-    xcrun simctl launch "$watch" "$bundle_id.watch" >/dev/null && note "launched in the watch Simulator ($watch)"
-    return 0
-  fi
-  # an app's watch app, built (watch-device --app=NAME), goes inside the phone's: the phone links to it only there
-  local watch_app=""
-  [[ $kind == device && -n $watch_world && -d $KILN_STATE/$app-watch/Modus-watch.app ]] &&
-    { watch_app=$KILN_STATE/$app-watch/Modus-watch.app; note "with its watch app, $watch_app"; }
   local ios_kind=$kind
   case $kind in tv) ios_kind=tvsim ;; tv-device) ios_kind=tvdevice ;; esac
   # NO TOOLS: the Simulator's app made by modus itself -- the executable written and signed by its Mach-O writer, the
   # host compiled from Lisp, the bundle written by the same script -- the image placed at a slide, as the Mac runner
   # places it, with its world beside it
   if [[ ${notools:-0} == 1 ]]; then
-    [[ $kind == watch-device ]] && die "kiln ios: --no-tools makes a phone's, a TV's or the watch Simulator's app, so far"
     local device_env=()
     # the watch Simulator's: watchOS's own UIKit (modus's MODUS_IOS_WATCH), its image up at 12 GB, run where linked
     [[ $kind == watch ]] && device_env+=(MODUS_IOS_WATCH=1 MODUS_IOS_SLIDE=0)
@@ -1870,12 +1806,19 @@ USAGE
       return 0
     fi
   else
+  # A TV'S ICON: its layers and Top Shelf banners, made in Lisp from the square icon (boot/tv-icon.lisp)
+  local tv_assets=""
+  if [[ $kind == tv* && -n $icon ]]; then
+    tv_assets=$out/tv-icon/Assets.xcassets
+    rm -rf "$out/tv-icon"
+    KILN_ROOT="$KILN_ROOT" "${LISP:-sbcl}" --dynamic-space-size 4096 --script "$ROOT/boot/tv-icon.lisp" \
+      "$icon" "$tv_assets" > "$out/tv-icon.log" 2>&1 || die "kiln ios: the TV's icon failed — see $out/tv-icon.log"
+  fi
   ( cd "$modus" && MODUS_IN_PLACE=1 MODUS_CORE="$out/kiln.core" MODUS_IOS_BUNDLE_ID="$bundle_id" \
       MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
-      MODUS_IOS_ICON="$icon" MODUS_IOS_ICON_DARK="$icon_dark" \
+      MODUS_IOS_ICON="$icon" MODUS_IOS_ICON_DARK="$icon_dark" MODUS_IOS_TV_ASSETS="$tv_assets" \
       MODUS_IOS_URL_SCHEME="$url_scheme" MODUS_IOS_OPENS="$opens" \
       MODUS_IOS_FILES="$out/kiln.core $out/modus.args $out/media $out/fonts" \
-      MODUS_IOS_WATCH_APP="$watch_app" \
       host/ios/build-ios.sh "$out/modus.elf" "$out/Modus-$kind.app" "$ios_kind" "$ident" "$profile" ) \
     > "$out/package.log" 2>&1 || die "kiln ios: packaging failed — see $out/package.log"
   note "app       $out/Modus-$kind.app"
@@ -3583,11 +3526,12 @@ cmd_lock() {
 #   --url-scheme=S   links S://... open the app, and its Lisp hears them (kiln-mac:on-open); the desk's is modus
 #   --opens=UTIS     what the Finder offers to open with it (Open With), as UTIs, comma-separated -- the desk's are
 #                    audio, video, images and PDFs; never taking a type over from the app that has it
-#   --no-tools       make the app with no Apple tool at all: modus's mvm/build-mac-app.lisp writes the executable,
-#                    its Info.plist and its icon, the image makes its window and components itself (vessel's
+#   The app is made with no Apple tool at all: modus's mvm/build-mac-app.lisp writes the executable, its
+#                    Info.plist and its icon, the image makes its window and components itself (vessel's
 #                    mac-host.lisp, mac-ui.lisp ...), and kiln's signer signs it (boot/sign.lisp: modus's
 #                    mvm/macho-sign.lisp, the keychain's identity by vessel's darwin-sign.lisp -- MODUS_MAC_IDENTITY
 #                    names it, "Apple Development" by default).  The first build asks for the keychain once.
+#                    (--no-tools, which asked for this before it was the only way, is still accepted.)
 # THE MODUS IMAGE IS REUSED: a build records which modus source it came from (its tracked Lisp, committed or not --
 # not host/, the window host, which every build compiles anyway), and builds the image again only when that source
 # has changed.  A snapshot is valid only for the binary that wrote it, so build saves the core last, from the
@@ -3629,7 +3573,7 @@ kiln_sign() {
 }
 
 cmd_mac() {
-  local sub=build app_name="" entry="" rebuild=0 name="" bundle_id="" icon="" install_to="" url_scheme="-" opens="-" notools=0
+  local sub=build app_name="" entry="" rebuild=0 name="" bundle_id="" icon="" install_to="" url_scheme="-" opens="-"
   while [[ $# -gt 0 ]]; do
     case $1 in
       build|run|install) sub=$1 ;;
@@ -3642,7 +3586,7 @@ cmd_mac() {
       --icon=*)  icon=${1#*=}; [[ -f $icon ]] || die "kiln mac: no icon at $icon" ;;
       --url-scheme=*) url_scheme=${1#*=} ;;
       --opens=*) opens=${1#*=} ;;
-      --no-tools) notools=1 ;;
+      --no-tools) ;;                                # the only way now
       -h|--help) sed -n '/^# THE MAC APP/,/^cmd_mac/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2; return 0 ;;
       *) die "kiln mac: unknown argument $1 (try kiln mac --help)" ;;
     esac
@@ -3741,7 +3685,7 @@ cmd_mac() {
   else
     note "modus unchanged since its last build: reusing its image (--rebuild builds it anyway)"
   fi
-  # THE APP'S NAME, identity and icon, in its bundle (modus's host/macos/build-macos.sh)
+  # THE APP'S NAME, identity and icon, in its bundle (modus's mvm/build-mac-app.lisp)
   [[ -n $icon ]] && icon=$(cd "$(dirname "$icon")" && pwd)/$(basename "$icon")
   # what it opens: the desk, by default, links modus://... and media files; another app what it says
   # (plain IFs: a substitution whose test fails ends the script, under set -e)
@@ -3751,19 +3695,11 @@ cmd_mac() {
   if [[ $opens == - ]]; then
     if [[ -z $app_name ]]; then opens=public.audio,public.movie,public.image,com.adobe.pdf; else opens=""; fi
   fi
-  if [[ $notools == 1 ]]; then
-    ( cd "$modus" && env MODUS_MAC_NAME="${name:-${app_name:-modus}}" \
-        MODUS_MAC_BUNDLE_ID="${bundle_id:-org.modus-lisp.${app_name:-modus}}" MODUS_MAC_ICON="$icon" \
-        MODUS_MAC_URL_SCHEME="$url_scheme" MODUS_MAC_OPENS="$opens" MODUS_MAC_IMAGE="$out/modus.elf" MODUS_MAC_APP="$app" \
-        MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 8192 --script mvm/build-mac-app.lisp ) \
-      > "$out/runner.log" 2>&1 || die "kiln mac: the window host failed -- see $out/runner.log"
-  else
-    ( cd "$modus" && env MODUS_MAC_NAME="${name:-${app_name:-modus}}" \
-        MODUS_MAC_BUNDLE_ID="${bundle_id:-org.modus-lisp.${app_name:-modus}}" MODUS_MAC_ICON="$icon" \
-        MODUS_MAC_URL_SCHEME="$url_scheme" MODUS_MAC_OPENS="$opens" \
-        host/macos/build-macos.sh "$out/modus.elf" "$app" gui ) > "$out/runner.log" 2>&1 ||
-      die "kiln mac: the window host failed -- see $out/runner.log"
-  fi
+  ( cd "$modus" && env MODUS_MAC_NAME="${name:-${app_name:-modus}}" \
+      MODUS_MAC_BUNDLE_ID="${bundle_id:-org.modus-lisp.${app_name:-modus}}" MODUS_MAC_ICON="$icon" \
+      MODUS_MAC_URL_SCHEME="$url_scheme" MODUS_MAC_OPENS="$opens" MODUS_MAC_IMAGE="$out/modus.elf" MODUS_MAC_APP="$app" \
+      MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 8192 --script mvm/build-mac-app.lisp ) \
+    > "$out/runner.log" 2>&1 || die "kiln mac: the window host failed -- see $out/runner.log"
   mkdir -p "$res"
   # THE WORLD, from source, then saved: the loader runs to save-and-die, so the commands come from a file and
   # nothing reads a terminal.  KILN_CORE is what makes the boot file save rather than run the app.
@@ -3787,18 +3723,13 @@ cmd_mac() {
     for f in bbb360.webm wpt-test.webm; do cp "$KILN_ROOT/cassette/vectors/$f" "$res/media/" 2>/dev/null || true; done
     cp "$KILN_ROOT/kiln/media/"* "$res/media/" 2>/dev/null || true
   fi
-  # SIGNED AGAIN, the core and run.lisp now in it, as build-macos.sh signed it: the bundle's seal covers what it
+  # SIGNED AGAIN, the core and run.lisp now in it: the bundle's seal covers what it
   # ships (the executable's code is unchanged, so the core still fits it)
-  if [[ $notools == 1 ]]; then
-    # SIGNED WITH NO APPLE TOOL: boot/sign.lisp on kiln's signer (kiln_signer).  No identity in the keychain: ad hoc.
-    KILN_SIGN_ENV=(KILN_ROOT="$KILN_ROOT" KILN_QL="$ql" KILN_MODUS="$modus" KILN_VESSEL="$VESSEL/src"
-                   SIGN_IDENTITY="${MODUS_MAC_IDENTITY:-Apple Development}")
-    local signer; signer=$(kiln_signer "$modus") || exit 1
-    kiln_sign "$signer" "$app" "${bundle_id:-org.modus-lisp.${app_name:-modus}}" "$out/sign.log"
-  else
-    local sign=${MODUS_MAC_SIGN:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $2; exit }')}
-    codesign --force --sign "${sign:--}" "$app" >/dev/null 2>&1 || codesign --force --sign - "$app" >/dev/null 2>&1 || true
-  fi
+  # SIGNED WITH NO APPLE TOOL: boot/sign.lisp on kiln's signer (kiln_signer).  No identity in the keychain: ad hoc.
+  KILN_SIGN_ENV=(KILN_ROOT="$KILN_ROOT" KILN_QL="$ql" KILN_MODUS="$modus" KILN_VESSEL="$VESSEL/src"
+                 SIGN_IDENTITY="${MODUS_MAC_IDENTITY:-Apple Development}")
+  local signer; signer=$(kiln_signer "$modus") || exit 1
+  kiln_sign "$signer" "$app" "${bundle_id:-org.modus-lisp.${app_name:-modus}}" "$out/sign.log"
   note "built $app: run it with kiln mac run${app_name:+ --app=$app_name}"
 }
 

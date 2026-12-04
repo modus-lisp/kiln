@@ -1,6 +1,6 @@
 ;;;; sign.lisp -- sign an app bundle (or a lone executable) with no Apple tool: modus's mvm/macho-sign.lisp writes the
 ;;;; signature, vessel's darwin-sign.lisp has the keychain's identity sign it (the key never leaves the keychain).
-;;;; kiln mac build --no-tools runs it on kiln's signer (a modus CLI, kept signed by the same identity, so the
+;;;; kiln mac build runs it on kiln's signer (a modus CLI, kept signed by the same identity, so the
 ;;;; keychain's Always Allow holds from one build to the next):
 ;;;;
 ;;;;   SIGN_PATH=Modus.app SIGN_ID=org.modus-lisp.modus [SIGN_IDENTITY="Apple Development"] [SIGN_EXE=1]

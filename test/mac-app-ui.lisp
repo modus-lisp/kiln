@@ -1,5 +1,5 @@
 ;;;; test/mac-app-ui.lisp -- drive the Mac app's native components from inside it, and check what they show: the Mac's
-;;;; counterpart of test/ios-sim-ui.sh, for the app kiln mac build --no-tools makes (vessel's mac-host.lisp and
+;;;; counterpart of test/ios-sim-ui.sh, for the app kiln mac build makes (vessel's mac-host.lisp and
 ;;;; mac-ui.lisp).  Clicks and keys are posted to the app as the window server's would be, through AppKit's own
 ;;;; dispatch; what is on the screen is read from the window's views (a label's text, a button's title, an
 ;;;; accessibility label).  No screen recording, no accessibility permission: it needs neither.

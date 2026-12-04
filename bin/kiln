@@ -1561,9 +1561,11 @@ kiln ios serve — install the last --ota builds on a phone over the network (bi
   --device=ID  which iPhone (`xcrun devicectl list devices`); implies device
   --reuse      keep the modus build and snapshot from last time; repackage only
   --reuse-modus  keep the modus build; load and snapshot the world again
-  --no-tools   (sim) make the app with no Apple tool: modus's mvm/build-ios-app.lisp writes the executable, its
+  --no-tools   (sim, device) make the app with no Apple tool: modus's mvm/build-ios-app.lisp writes the executable, its
                host compiled from Lisp (host/ios/shim-ios.lisp), and the bundle; the screen and input are the
-               image's own (vessel's darwin-host.lisp)
+               image's own (vessel's darwin-host.lisp).  A device's runs in place, its world's compiled code in a
+               segment of its own, and kiln's signer signs it (boot/sign.lisp: the keychain's identity, the
+               provisioning profile found in Lisp; the keychain asks once).  With --ota, the .ipa as well.
 
   Env: KILN_MODUS (the modus checkout; default $KILN_ROOT/modus),
        KILN_QL (Quicklisp's software dir; default ~/quicklisp/dists/quicklisp/software),
@@ -1682,8 +1684,16 @@ USAGE
       die "kiln ios: the modus build failed — see $out/build.log"
     # The Mac runner embeds the image (not in place): its fixed segments would meet dyld's
     # shared cache, which this Mac maps at 6 GB.  The world runs slid instead (MODUS_SLIDE below).
-    ( cd "$modus" && host/macos/build-macos.sh "$out/modus.elf" "$out/modus-mac" ) \
-      > "$out/runner.log" 2>&1 || die "kiln ios: the macOS runner failed — see $out/runner.log"
+    if [[ ${notools:-0} == 1 ]]; then
+      # with no Apple tool: modus's Lisp-built CLI, which runs the image slid as the clang-built runner does
+      ( cd "$modus" && env MODUS_MACOS_IMAGE="$out/modus.elf" MODUS_MACOS_OUT="$out/modus-mac" \
+          MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 4096 --script mvm/build-macos-cli.lisp ) \
+        > "$out/runner.log" 2>&1 || die "kiln ios: the macOS runner failed — see $out/runner.log"
+      chmod +x "$out/modus-mac"
+    else
+      ( cd "$modus" && host/macos/build-macos.sh "$out/modus.elf" "$out/modus-mac" ) \
+        > "$out/runner.log" 2>&1 || die "kiln ios: the macOS runner failed — see $out/runner.log"
+    fi
   fi
   if [[ $reuse != 1 || ! -f $out/kiln.core ]]; then
     note "loading and compiling the world on the Mac (a few minutes)"
@@ -1737,7 +1747,7 @@ USAGE
 
   local app_id=$bundle_id
   [[ $kind == watch-device ]] && app_id=$bundle_id.watch
-  if [[ $kind == device || $kind == watch-device || $kind == tv-device ]]; then
+  if [[ ${notools:-0} != 1 ]] && [[ $kind == device || $kind == watch-device || $kind == tv-device ]]; then
     if [[ -z $ident ]]; then
       ident=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ { print $2; exit }')
       [[ -n $ident ]] || die "kiln ios: no Apple Development signing identity (Xcode > Settings > Accounts)"
@@ -1814,14 +1824,31 @@ USAGE
   # host compiled from Lisp, the bundle written by the same script -- the image placed at a slide, as the Mac runner
   # places it, with its world beside it
   if [[ ${notools:-0} == 1 ]]; then
-    [[ $kind == sim ]] || die "kiln ios: --no-tools makes a Simulator app (sim) only, so far"
-    ( cd "$modus" && MODUS_IOS_IMAGE="$out/modus.elf" MODUS_IOS_APP="$out/Modus-$kind.app" \
+    [[ $kind == sim || $kind == device ]] || die "kiln ios: --no-tools makes a phone's app (sim, device) only, so far"
+    local device_env=()
+    [[ $kind == device ]] && device_env=(MODUS_IOS_DEVICE=1 MODUS_CORE="$out/kiln.core")
+    ( cd "$modus" && env ${device_env[@]+"${device_env[@]}"} MODUS_IOS_IMAGE="$out/modus.elf" MODUS_IOS_APP="$out/Modus-$kind.app" \
         MODUS_IOS_BUNDLE_ID="$bundle_id" MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
         MODUS_IOS_ICON="$icon" MODUS_IOS_FILES="$out/kiln.core $out/modus.args $out/media $out/fonts" \
         MODUS_NATRIUM="$KILN_ROOT/natrium" \
         sbcl --dynamic-space-size 8192 --script mvm/build-ios-app.lisp ) > "$out/package.log" 2>&1 ||
       die "kiln ios: packaging failed -- see $out/package.log"
     note "app       $out/Modus-$kind.app (no Apple tool)"
+    if [[ $kind == device ]]; then
+      # running in place, its compiled code preloaded; signed by kiln's signer with the keychain's identity and the
+      # provisioning profile for BUNDLE_ID (found and read in Lisp, --profile to name one); --ota: the .ipa too
+      check_device_layout "$out/Modus-device.app/modus"
+      KILN_SIGN_ENV=(KILN_ROOT="$KILN_ROOT" KILN_QL="$ql" KILN_MODUS="$modus" KILN_VESSEL="$VESSEL/src"
+                     SIGN_IDENTITY="${ident:-Apple Development}")
+      local signer; signer=$(kiln_signer "$modus") || exit 1
+      local ipa=""
+      # KILN_OTA_NAME: the .ipa's name, to offer it beside another build of the same app (modus-lisp.ipa by modus.ipa)
+      [[ $ota == 1 ]] && { mkdir -p "$KILN_STATE/ota"; ipa=$KILN_STATE/ota/${KILN_OTA_NAME:-${app:-modus}}.ipa; }
+      kiln_sign "$signer" "$out/Modus-device.app" "$bundle_id" "$out/sign.log" SIGN_PROFILE="${profile:-auto}" \
+        SIGN_DEVICE=1 ${ipa:+SIGN_IPA="$ipa"}
+      [[ -n $ipa ]] && note "ota       $ipa — \`kiln ios serve' offers it at https://$(scutil --get LocalHostName 2>/dev/null || echo this-mac).local:8443/"
+      return 0
+    fi
     [[ $install == 1 ]] && xcrun simctl install booted "$out/Modus-$kind.app" && xcrun simctl launch booted "$bundle_id" >/dev/null
     return 0
   fi
@@ -3536,14 +3563,51 @@ cmd_lock() {
 #   --url-scheme=S   links S://... open the app, and its Lisp hears them (kiln-mac:on-open); the desk's is modus
 #   --opens=UTIS     what the Finder offers to open with it (Open With), as UTIs, comma-separated -- the desk's are
 #                    audio, video, images and PDFs; never taking a type over from the app that has it
-#   --no-tools       make the app with no Apple tool but codesign: modus's mvm/build-mac-app.lisp writes the
-#                    executable, its Info.plist and its icon, and the image makes the window itself (vessel's
-#                    mac-host.lisp).  The native components over the desk (Swift's, so far) are not in it yet.
+#   --no-tools       make the app with no Apple tool at all: modus's mvm/build-mac-app.lisp writes the executable,
+#                    its Info.plist and its icon, the image makes its window and components itself (vessel's
+#                    mac-host.lisp, mac-ui.lisp ...), and kiln's signer signs it (boot/sign.lisp: modus's
+#                    mvm/macho-sign.lisp, the keychain's identity by vessel's darwin-sign.lisp -- MODUS_MAC_IDENTITY
+#                    names it, "Apple Development" by default).  The first build asks for the keychain once.
 # THE MODUS IMAGE IS REUSED: a build records which modus source it came from (its tracked Lisp, committed or not --
 # not host/, the window host, which every build compiles anyway), and builds the image again only when that source
 # has changed.  A snapshot is valid only for the binary that wrote it, so build saves the core last, from the
 # bundle it ships in, every time.
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+# KILN'S SIGNER: a modus CLI made with no Apple tool (modus's mvm/build-macos-cli.lisp) that runs boot/sign.lisp --
+# modus's mvm/macho-sign.lisp, the keychain's identity by vessel's darwin-sign.lisp.  Built once and kept: the
+# keychain asks the person once before it may use the signing key, and "Always Allow" holds for a program signed by
+# the same team and identifier, which this one is -- it signs itself the first time.  It is the Mac's layout, run where
+# it is linked (dependable, where a slid image is not always): kiln mac's image if there is one, else its own, built
+# once (several minutes).  Prints its path.
+kiln_signer() {
+  local modus=$1 dir=$KILN_STATE/signer
+  local signer=$dir/modus-sign image=$KILN_STATE/mac/modus.elf
+  mkdir -p "$dir"
+  if [[ ! -x $signer ]]; then
+    note "building kiln's signer (a modus CLI, once)" >&2
+    [[ -f $image ]] || image=""                     # build-macos-cli.lisp builds the Mac's image itself
+    ( cd "$modus" && env ${image:+MODUS_MACOS_IMAGE="$image"} MODUS_MACOS_OUT="$signer.new" \
+        MODUS_NATRIUM="$KILN_ROOT/natrium" sbcl --dynamic-space-size 16384 --script mvm/build-macos-cli.lisp ) \
+      > "$dir/build.log" 2>&1 || die "kiln: the signer did not build -- see $dir/build.log"
+    chmod +x "$signer.new"
+    env "${KILN_SIGN_ENV[@]}" SIGN_PATH="$signer.new" SIGN_ID=org.modus-lisp.modus-sign SIGN_EXE=1 \
+      "$signer.new" --script "$ROOT/boot/sign.lisp" > "$dir/sign.log" 2>&1 ||
+      die "kiln: the signer could not sign itself -- see $dir/sign.log"
+    mv -f "$signer.new" "$signer"
+  fi
+  printf '%s\n' "$signer"
+}
+
+# sign PATH (an app bundle) as ID with kiln's signer, MORE (NAME=VALUE ...) in its environment: SIGN_PROFILE,
+# SIGN_IPA; the log at LOG
+kiln_sign() {
+  local signer=$1 path=$2 id=$3 log=$4; shift 4
+  env "${KILN_SIGN_ENV[@]}" "$@" SIGN_PATH="$path" SIGN_ID="$id" \
+    "$signer" --script "$ROOT/boot/sign.lisp" > "$log" 2>&1 || die "kiln: signing failed -- see $log"
+  grep '^sign:' "$log" | while IFS= read -r line; do note "$line"; done
+}
+
 cmd_mac() {
   local sub=build app_name="" entry="" rebuild=0 name="" bundle_id="" icon="" install_to="" url_scheme="-" opens="-" notools=0
   while [[ $# -gt 0 ]]; do
@@ -3705,8 +3769,16 @@ cmd_mac() {
   fi
   # SIGNED AGAIN, the core and run.lisp now in it, as build-macos.sh signed it: the bundle's seal covers what it
   # ships (the executable's code is unchanged, so the core still fits it)
-  local sign=${MODUS_MAC_SIGN:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $2; exit }')}
-  codesign --force --sign "${sign:--}" "$app" >/dev/null 2>&1 || codesign --force --sign - "$app" >/dev/null 2>&1 || true
+  if [[ $notools == 1 ]]; then
+    # SIGNED WITH NO APPLE TOOL: boot/sign.lisp on kiln's signer (kiln_signer).  No identity in the keychain: ad hoc.
+    KILN_SIGN_ENV=(KILN_ROOT="$KILN_ROOT" KILN_QL="$ql" KILN_MODUS="$modus" KILN_VESSEL="$VESSEL/src"
+                   SIGN_IDENTITY="${MODUS_MAC_IDENTITY:-Apple Development}")
+    local signer; signer=$(kiln_signer "$modus") || exit 1
+    kiln_sign "$signer" "$app" "${bundle_id:-org.modus-lisp.${app_name:-modus}}" "$out/sign.log"
+  else
+    local sign=${MODUS_MAC_SIGN:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $2; exit }')}
+    codesign --force --sign "${sign:--}" "$app" >/dev/null 2>&1 || codesign --force --sign - "$app" >/dev/null 2>&1 || true
+  fi
   note "built $app: run it with kiln mac run${app_name:+ --app=$app_name}"
 }
 

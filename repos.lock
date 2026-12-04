@@ -14,7 +14,7 @@ cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
 cl-nostr        master           1d32427184ee1889ad9962125c8ca17c9eb3150e
 cl-sev-snp      main             81d3ce963771a0865ec6f41fe2b3d335090f98f4
 cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0
-cl-transport    master           d5ee8a63664909c533c8f1bdab1980a9504e25e7
+cl-transport    master           f8f87a5b7b10c84b7e494b0755801c18c0ad332e
 comb            main             4e4617b9e58c470c97972dcb807f5f05ace5a3ee
 conch           master           f3f96fed4d71f15312e5e382737e01f3cc88d02e
 cram            master           fc76f58ce6cbcf17a9738af84ed2192c32ac68ee
@@ -40,7 +40,7 @@ quill           master           32fcea64e40f5f5ff487d9a1d4f54a8257b48e1d
 reed            master           fab5a534adc47de918084b62dce0ef492a514303
 reel            master           e3c5509f424197429076b0e1222d3e381ec6b462
 scribe          master           c3483303a2a12b08dfa91a4cf52011065cab99e0
-seal            master           76cdb76f3ee974be273305c122b91390bfeeddc3
+seal            master           0f8f2442db3d1d103e6d88158fc5f5d25c3db34a
 secp256k1-fast  master           021634d1cf18e485d4c0f389cc25432f03a3615a
 shuttle         master           a8971af9352d0693c3af128389fd48a12492d9df
 skep            main             8eda72b155bb2065f5d1d5707d734cff147baa55

@@ -8,6 +8,7 @@
 ;;;;
 ;;;; A device's app (SIGN_PROFILE): the profile is embedded (embedded.mobileprovision) and its entitlements are the
 ;;;; signature's; SIGN_IPA then packages it for an install over the air (Payload/NAME.app, cram's zip).
+;;;; SIGN_PROFILE=auto finds the profile for SIGN_ID in Xcode's folders, for SIGN_PLATFORM (iOS, the default, or tvOS).
 ;;;;
 ;;;; With no such identity in the keychain the app is signed ad hoc (it runs here; the system asks again for a
 ;;;; permission after each build).  KILN_ROOT, KILN_MODUS and KILN_VESSEL as kiln sets them.
@@ -81,7 +82,7 @@
       (id (or (%env "SIGN_ID") (error "sign: SIGN_ID is not set")))
       (identity (%env "SIGN_IDENTITY" "Apple Development"))
       (exe (%env "SIGN_EXE"))
-      (profile (let ((p (%env "SIGN_PROFILE"))) (if (equal p "auto") (%find-profile (%env "SIGN_ID") "iOS") p))))
+      (profile (let ((p (%env "SIGN_PROFILE"))) (if (equal p "auto") (%find-profile (%env "SIGN_ID") (%env "SIGN_PLATFORM" "iOS")) p))))
   (handler-case
       (progn
         (if (kiln-sign:signing-identity identity)

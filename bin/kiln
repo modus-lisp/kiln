@@ -1824,9 +1824,12 @@ USAGE
   # host compiled from Lisp, the bundle written by the same script -- the image placed at a slide, as the Mac runner
   # places it, with its world beside it
   if [[ ${notools:-0} == 1 ]]; then
-    [[ $kind == sim || $kind == device ]] || die "kiln ios: --no-tools makes a phone's app (sim, device) only, so far"
+    [[ $kind == watch* ]] && die "kiln ios: --no-tools makes a phone's or a TV's app (sim, device, tv, tv-device), so far"
     local device_env=()
-    [[ $kind == device ]] && device_env=(MODUS_IOS_DEVICE=1 MODUS_CORE="$out/kiln.core")
+    [[ $kind == device || $kind == tv-device ]] && device_env=(MODUS_IOS_DEVICE=1 MODUS_CORE="$out/kiln.core")
+    # a TV's: the TV's platform and plist, the remote; its Simulator's image is up at 12 GB (above), run where linked
+    [[ $kind == tv* ]] && device_env+=(MODUS_IOS_TV=1)
+    [[ $kind == tv ]] && device_env+=(MODUS_IOS_SLIDE=0)
     ( cd "$modus" && env ${device_env[@]+"${device_env[@]}"} MODUS_IOS_IMAGE="$out/modus.elf" MODUS_IOS_APP="$out/Modus-$kind.app" \
         MODUS_IOS_BUNDLE_ID="$bundle_id" MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
         MODUS_IOS_ICON="$icon" MODUS_IOS_FILES="$out/kiln.core $out/modus.args $out/media $out/fonts" \
@@ -1834,24 +1837,26 @@ USAGE
         sbcl --dynamic-space-size 8192 --script mvm/build-ios-app.lisp ) > "$out/package.log" 2>&1 ||
       die "kiln ios: packaging failed -- see $out/package.log"
     note "app       $out/Modus-$kind.app (no Apple tool)"
-    if [[ $kind == device ]]; then
+    if [[ $kind == device || $kind == tv-device ]]; then
       # running in place, its compiled code preloaded; signed by kiln's signer with the keychain's identity and the
       # provisioning profile for BUNDLE_ID (found and read in Lisp, --profile to name one); --ota: the .ipa too
-      check_device_layout "$out/Modus-device.app/modus"
+      check_device_layout "$out/Modus-$kind.app/modus"
       KILN_SIGN_ENV=(KILN_ROOT="$KILN_ROOT" KILN_QL="$ql" KILN_MODUS="$modus" KILN_VESSEL="$VESSEL/src"
                      SIGN_IDENTITY="${ident:-Apple Development}")
       local signer; signer=$(kiln_signer "$modus") || exit 1
       local ipa=""
       # KILN_OTA_NAME: the .ipa's name, to offer it beside another build of the same app (modus-lisp.ipa by modus.ipa)
       [[ $ota == 1 ]] && { mkdir -p "$KILN_STATE/ota"; ipa=$KILN_STATE/ota/${KILN_OTA_NAME:-${app:-modus}}.ipa; }
-      kiln_sign "$signer" "$out/Modus-device.app" "$bundle_id" "$out/sign.log" SIGN_PROFILE="${profile:-auto}" \
-        SIGN_DEVICE=1 ${ipa:+SIGN_IPA="$ipa"}
+      kiln_sign "$signer" "$out/Modus-$kind.app" "$bundle_id" "$out/sign.log" SIGN_PROFILE="${profile:-auto}" \
+        SIGN_PLATFORM="$([[ $kind == tv-device ]] && echo tvOS || echo iOS)" SIGN_DEVICE=1 ${ipa:+SIGN_IPA="$ipa"}
       [[ -n $ipa ]] && note "ota       $ipa — \`kiln ios serve' offers it at https://$(scutil --get LocalHostName 2>/dev/null || echo this-mac).local:8443/"
+      [[ $kind == device ]] && return 0
+    fi
+    if [[ $kind == sim ]]; then
+      [[ $install == 1 ]] && xcrun simctl install booted "$out/Modus-$kind.app" && xcrun simctl launch booted "$bundle_id" >/dev/null
       return 0
     fi
-    [[ $install == 1 ]] && xcrun simctl install booted "$out/Modus-$kind.app" && xcrun simctl launch booted "$bundle_id" >/dev/null
-    return 0
-  fi
+  else
   ( cd "$modus" && MODUS_IN_PLACE=1 MODUS_CORE="$out/kiln.core" MODUS_IOS_BUNDLE_ID="$bundle_id" \
       MODUS_IOS_NAME="$app_name" MODUS_IOS_ROTATES="$rotates" \
       MODUS_IOS_ICON="$icon" MODUS_IOS_ICON_DARK="$icon_dark" \
@@ -1877,6 +1882,8 @@ USAGE
     rm -rf "$stage"
     note "ota       $ipa — \`kiln ios serve' offers it at https://$(scutil --get LocalHostName 2>/dev/null || echo this-mac).local:8443/"
   fi
+
+  fi   # --no-tools
 
   [[ $install == 1 ]] || return 0
   if [[ $kind == tv ]]; then

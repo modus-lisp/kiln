@@ -117,6 +117,7 @@ since GitHub runs Linux only. kiln's own tests are `bin/test`.
 | `kiln sync [DIR]` | every org repo beside kiln: clone what's missing, fast-forward what's safe |
 | `kiln run NAME [ARG ...]` | `NAME/bin/NAME` from the workspace (`MODUS_LISP`, default kiln's parent) |
 | `kiln path [--bin]` | the workspace's checkouts (or their `bin`s), joined as the host joins a path |
+| `kiln patch [DIR]` | every local branch's commits that no remote has, in every checkout, as `git am` patches in `DIR/REPO/BRANCH` (for a machine that cannot push); a commit a remote has under another id, as after a rebase upstream, is left out and counted |
 | `modus.exe --kiln sync` / `windows` | the same on Windows, with nothing else installed ([below](#on-windows-with-nothing-but-modusexe)) |
 
 ## The attestable image

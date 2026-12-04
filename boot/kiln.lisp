@@ -6,6 +6,7 @@
 ;;;;                                 fast-forward what is safe -- and kiln itself
 ;;;;   modus.exe --kiln run NAME     NAME/bin/NAME from the workspace (boot/run.lisp)
 ;;;;   modus.exe --kiln path         the workspace's checkouts, as a path
+;;;;   modus.exe --kiln patch [DIR]  every branch's unpushed commits in the workspace, as patches
 ;;;;
 ;;;; bin/kiln does these with bash and git; this does them with cairn (git in Lisp, over
 ;;;; seal's TLS) and Windows' own calls, from inside the executable dist ships.  No git,
@@ -275,6 +276,9 @@
         Run NAME/bin/NAME from the workspace, when that is a Lisp script.
   path [--bin]
         The workspace's checkouts (or their bin directories), joined with semicolons.
+  patch [DIR]
+        Every local branch's commits that no remote has, in every checkout, as patches
+        (git format-patch's, for git am) in DIR\\REPO\\BRANCH (default .\\patches).
   sync  Every repo in repos.lock, and kiln, here: clone what is missing (with cairn, git in
         Lisp), fast-forward what is safe, leave anything else as it is.
   help  This.
@@ -289,7 +293,7 @@ The workspace is the current directory; --workspace=DIR before the command names
     (handler-case
         (let ((cmd (or (first args) "help")))
           (cond ((string= cmd "sync") (sync ws lock))
-                ((member cmd '("run" "path") :test #'string=)
+                ((member cmd '("run" "path" "patch") :test #'string=)
                  ;; run.lisp reads the command line itself, in Unicode
                  (load (merge-pathnames "run.lisp" *here*))
                  (let ((args (funcall (intern "ARGUMENTS" "KILN-RUN"))))

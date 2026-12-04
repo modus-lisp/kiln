@@ -1,22 +1,27 @@
-;;;; run.lisp -- `kiln run' and `kiln path' where there is no shell to do them: on Windows,
-;;;; under modus.  bin/kiln does both in bash.
+;;;; run.lisp -- `kiln run', `kiln path' and `kiln patch' where there is no shell to do them: on
+;;;; Windows, under modus.  bin/kiln does run and path in bash, and patch with this file under SBCL.
 ;;;;
 ;;;;   modus [--core CORE] --script boot/run.lisp run NAME [ARG ...]     (bin/kiln.cmd)
 ;;;;   modus --script boot/run.lisp path [--bin]
-;;;;   modus.exe --kiln run NAME ...                                     (boot/kiln.lisp)
+;;;;   modus [--core CORE] --script boot/run.lisp patch [DIR]
+;;;;   modus.exe --kiln run|path|patch ...                               (boot/kiln.lisp)
 ;;;;
 ;;;; RUN is WORKSPACE/NAME/bin/NAME: a Lisp script (`#!/usr/bin/env -S sbcl --script'), or
 ;;;; bin/NAME.lisp when there is no bin/NAME.  A bash launcher is refused: there is no bash.
 ;;;;
+;;;; PATCH writes, for every local branch of every checkout of the org, the commits no remote has
+;;;; as git format-patch does (cairn's): DIR/REPO/BRANCH/0001-....patch, for `git am' on a machine
+;;;; that can push.  Remotes are as of the last fetch.
+;;;;
 ;;;; Loading a program's systems takes seconds and a saved core starts in a quarter of one,
-;;;; so the first run saves a core holding the ASDF system NAME/cli (or NAME), and later runs
-;;;; start in it.  The script itself is read every time.  A core carries the size and date of
-;;;; each source file it was made from, and looks at them before it runs anything: a changed
-;;;; file means a new core.
+;;;; so on modus the first run saves a core holding the ASDF system NAME/cli (or NAME), and later
+;;;; runs start in it (patch runs in cairn's).  The script itself is read every time.  A core
+;;;; carries the size and date of each source file it was made from, and looks at them before it
+;;;; runs anything: a changed file means a new core.
 
 (require :asdf)
 
-(defpackage "KILN-RUN" (:use "COMMON-LISP") (:export "RUN" "PATH" "MAIN"))
+(defpackage "KILN-RUN" (:use "COMMON-LISP") (:export "RUN" "PATH" "PATCH" "MAIN" "ARGUMENTS"))
 (in-package "KILN-RUN")
 
 (defvar *core-of* nil "The program this core was made for; NIL outside one.")
@@ -36,9 +41,21 @@
 (defun env (name)
   (let ((v (uiop:getenv name))) (and v (plusp (length v)) v)))
 
+(defun windows-p () (let ((h (env "SystemRoot"))) (and h (find #\\ h) t)))
+
 (defun dir-path (p) (uiop:ensure-directory-pathname (substitute #\/ #\\ (namestring p))))
-(defun native (p) (string-right-trim "\\" (substitute #\\ #\/ (namestring p))))
+(defun native (p)
+  (let ((s (string-right-trim "/\\" (namestring p))))
+    (if (windows-p) (substitute #\\ #\/ s) s)))
 (defun under (dir fmt &rest args) (merge-pathnames (apply #'format nil fmt args) dir))
+
+;;; modus's own calls, found when they are called, so that SBCL can read this file
+(defun modus (name &rest args)
+  (let ((f (and (find-package "MODUS-INT") (find-symbol name "MODUS-INT"))))
+    (unless (and f (fboundp f)) (error "this Lisp has no ~a: kiln needs modus here" name))
+    (apply f args)))
+
+(defun modus-windows-p () (and (windows-p) (find-package "MODUS-INT") (find-symbol "W32-CALL*" "MODUS-INT") t))
 
 ;;; ---------------------------------------------------------------- the workspace
 
@@ -63,6 +80,8 @@
 (defun org-repos (ws)
   (sort (remove-if-not #'org-repo-p (directory (under ws "*/"))) #'string< :key #'namestring))
 
+(defun repo-name (dir) (car (last (pathname-directory dir))))
+
 (defun path (ws args)
   "The org's checkouts in WS (--bin: their bin directories), joined as this system joins paths."
   (let ((bin nil))
@@ -71,20 +90,21 @@
     (let ((dirs (org-repos ws)))
       (when bin
         (setf dirs (remove-if-not #'probe-file (mapcar (lambda (d) (under d "bin/")) dirs))))
-      (format t "~{~a~^;~}~%" (mapcar #'native dirs)))))
+      (format t (if (windows-p) "~{~a~^;~}~%" "~{~a~^:~}~%") (mapcar #'native dirs)))))
 
 ;;; ------------------------------------------------------------------- Windows
 
-(defun w32 (type fn &rest args) (apply #'modus-int::w32-call* type fn args))
+(defun w32 (type fn &rest args) (apply #'modus "W32-CALL*" type fn args))
 
 (defun self-exe ()
-  (or (modus-int::%w32-module-file-name) (die "Windows will not say where this modus.exe is")))
+  (or (modus "%W32-MODULE-FILE-NAME") (die "Windows will not say where this modus.exe is")))
 
 (defun octets (n) (make-array n :element-type '(unsigned-byte 8) :initial-element 0))
 (defun put (v off n x) (dotimes (k n) (setf (aref v (+ off k)) (ldb (byte 8 (* 8 k)) x))))
 
 (defun set-env (name value)
-  (w32 :bool "kernel32.dll!SetEnvironmentVariableW" name (or value 0)))
+  (when (modus-windows-p)
+    (w32 :bool "kernel32.dll!SetEnvironmentVariableW" name (or value 0))))
 
 (defun start (exe command-line &key log)
   "Run COMMAND-LINE on this process's console and handles (its output in LOG, if given); wait,
@@ -102,8 +122,8 @@
                   (list :bytes si) '(:buf 24))
            (declare (ignore err))
            (when ok
-             (let ((process (modus-int::w32-octets-get pi 0 :u64))
-                   (thread (modus-int::w32-octets-get pi 8 :u64)))
+             (let ((process (modus "W32-OCTETS-GET" pi 0 :u64))
+                   (thread (modus "W32-OCTETS-GET" pi 8 :u64)))
                (w32 :bool "kernel32.dll!CloseHandle" thread)
                (w32 :u32 "kernel32.dll!WaitForSingleObject" process #xFFFFFFFF)
                (multiple-value-bind (ok2 err2 code)
@@ -117,15 +137,15 @@
 
 (defun command-line ()
   "The command line in Unicode: modus's argv is the ANSI one, where an accent is a `?'."
-  (modus-int::w32-wstr (modus-int::w32-call "kernel32.dll!GetCommandLineW")))
+  (modus "W32-WSTR" (modus "W32-CALL" "kernel32.dll!GetCommandLineW")))
 
 (defun split-command-line (s)
-  "S as CommandLineToArgvW splits it: ((ARG . END) ...), END where in S the argument ends."
+  "S as CommandLineToArgvW splits it: ((ARG START . END) ...), where in S each argument is."
   (let ((args '()) (i 0) (n (length s)))
     (loop
       (loop while (and (< i n) (member (char s i) '(#\Space #\Tab))) do (incf i))
       (when (>= i n) (return (nreverse args)))
-      (let ((quoted nil) (arg (make-string-output-stream)))
+      (let ((quoted nil) (arg (make-string-output-stream)) (start i))
         (loop while (and (< i n) (or quoted (not (member (char s i) '(#\Space #\Tab)))))
               do (let ((c (char s i)))
                    (cond ((char= c #\\)
@@ -139,27 +159,30 @@
                           (write-char #\" arg) (incf i 2))
                          ((char= c #\") (setf quoted (not quoted)) (incf i))
                          (t (write-char c arg) (incf i)))))
-        (push (cons (get-output-stream-string arg) i) args)))))
+        (push (list* (get-output-stream-string arg) start i) args)))))
+
+(defun own-arguments ()
+  "((ARG START . END) ...) for kiln's own arguments: what follows `--script FILE', or `--kiln'."
+  (let* ((argv (split-command-line (command-line)))
+         (after (or (cddr (member "--script" argv :test #'string= :key #'car))
+                    (cdr (member "--kiln" argv :test #'string= :key #'car)))))
+    (loop while (and after (uiop:string-prefix-p "--workspace=" (car (first after)))) do (pop after))
+    after))
 
 (defun arguments ()
-  "kiln's own arguments: what follows `--script FILE', or `--kiln'."
-  (let* ((argv (mapcar #'car (split-command-line (command-line))))
-         (after (or (cddr (member "--script" argv :test #'string=))
-                    (cdr (member "--kiln" argv :test #'string=)))))
-    (loop while (and after (uiop:string-prefix-p "--workspace=" (first after))) do (pop after))
-    after))
+  (if (modus-windows-p)
+      (mapcar #'car (own-arguments))
+      ;; sbcl --script FILE ARG... keeps "--script FILE" in its argv; modus does not
+      (let ((argv sb-ext:*posix-argv*))
+        (if (equal (second argv) "--script") (cdddr argv) (rest argv)))))
+
+(defun command-tail ()
+  "The command line from kiln's command on, exactly as it was typed."
+  (let ((own (own-arguments)))
+    (if own (subseq (command-line) (second (first own))) "")))
 
 (defun quoted (p)
   (format nil "\"~a\"" (substitute #\/ #\\ (namestring p))))
-
-(defun tail-after-name (name)
-  "The command line after `run NAME', exactly as it was typed."
-  (let* ((line (command-line)) (args (split-command-line line))
-         (at (loop for rest on args
-                   when (and (string= (car (first rest)) "run") (second rest)
-                             (string= (car (second rest)) name))
-                     return (cdr (second rest)))))
-    (if at (subseq line at) "")))
 
 ;;; ------------------------------------------------------------------ the program
 
@@ -168,7 +191,10 @@
        (every (lambda (c) (or (alphanumericp c) (find c "-_."))) name)))
 
 (defun first-line (file)
-  (with-open-file (s file :external-format :latin-1) (or (read-line s nil) "")))
+  (with-open-file (s file :element-type '(unsigned-byte 8))
+    (let ((out (make-string-output-stream)))
+      (loop for b = (read-byte s nil) until (or (null b) (= b 10)) do (write-char (code-char b) out))
+      (get-output-stream-string out))))
 
 (defun program-file (ws name)
   "The Lisp file `kiln run NAME' runs."
@@ -190,9 +216,8 @@
   "FILE as sbcl --script would run it, with ARGS.  modus's reader has no #! line."
   (setf sb-ext:*posix-argv* (cons name args))
   (with-open-file (in file)
-    (when (and (eql (read-char in nil) #\#) (eql (peek-char nil in nil) #\!))
-      (read-line in nil))
-    (unless (search "#!" (first-line file)) (file-position in 0))
+    (unless (uiop:string-prefix-p "#!" (first-line file)) (file-position in 0))
+    (when (uiop:string-prefix-p "#!" (first-line file)) (read-line in nil))
     (let ((*package* (find-package "COMMON-LISP-USER"))
           (*load-pathname* file) (*load-truename* (truename file)))
       (loop for form = (read in nil in) until (eq form in) do (eval form))))
@@ -223,6 +248,7 @@
                  for asd = (ignore-errors (asdf:system-source-file name))
                  when (and asd (probe-file asd)) collect (namestring asd)))
    :test #'string=))
+
 (defun program-system (name)
   "NAME/cli if NAME.asd defines it, else NAME, else NIL."
   (and (ignore-errors (asdf:find-system name nil))
@@ -244,7 +270,7 @@
     (setf *core-of* name
           *core-sources* (mapcar (lambda (f) (cons f (stamp f))) (source-files text)))
     (finish-output)
-    (modus-int::save-and-die (substitute #\/ #\\ (namestring core)))))
+    (modus "SAVE-AND-DIE" (substitute #\/ #\\ (namestring core)))))
 
 (defun core-file (ws name)
   "Where NAME's core is for this modus.exe, which is the only one that can read it."
@@ -269,17 +295,17 @@
     (cond ((and (probe-file new)
                 (w32 :bool "kernel32.dll!MoveFileExW" (native new) (native core) 1))
            t)
-          (t (complain "no core for ~a: running it without one (~a)" name (native log)) nil))))
+          (t (complain "no core for ~a: going on without one (~a)" name (native log)) nil))))
 
-(defun run (ws args)
-  (let* ((name (or (first args) (die "run NAME [ARG ...]")))
-         (file (if (plain-name-p name) (program-file ws name) (die "run: ~a is not a program's name" name)))
-         (build (env "KILN_RUN_BUILD"))
-         (again (env "KILN_RUN_AGAIN")))
+(defun in-program (ws name thunk)
+  "THUNK, run where NAME's systems are loaded: in NAME's core (on modus on Windows: saved, or this
+   one), else after loading them here."
+  (let ((build (env "KILN_RUN_BUILD")) (again (env "KILN_RUN_AGAIN")))
     (set-env "KILN_RUN_BUILD" nil)
     (set-env "KILN_RUN_AGAIN" nil)
     (cond (build (build-core ws name build))
-          ((and (equal *core-of* name) (or again (fresh-p))) (run-file file name (rest args)))
+          ((and (equal *core-of* name) (or again (fresh-p))) (funcall thunk))
+          ((not (modus-windows-p)) (register-workspace ws) (funcall thunk))
           (t
            (register-workspace ws)
            (let ((core (core-file ws name)))
@@ -289,17 +315,92 @@
                             (make-core ws name core)))
                (unless (null *core-of*) (set-env "KILN_RUN_AGAIN" "1"))
                (set-env "KILN_ROOT" (native ws))
+               (set-env "MODUS_LISP" nil)
                (set-env "KILN_RUN_CORE" (file-namestring core))
                (let ((code (start (self-exe)
-                                  (format nil "~a --core ~a --script ~a run ~a~a" (quoted (self-exe)) (quoted core)
-                                          (quoted *self*) name (tail-after-name name)))))
+                                  (format nil "~a --core ~a --script ~a ~a" (quoted (self-exe)) (quoted core)
+                                          (quoted *self*) (command-tail)))))
                  (when code (uiop:quit code)))))
-           (run-file file name (rest args))))))
+           (funcall thunk)))))
+
+(defun run (ws args)
+  (let* ((name (or (first args) (die "run NAME [ARG ...]")))
+         (file (if (plain-name-p name) (program-file ws name) (die "run: ~a is not a program's name" name))))
+    (in-program ws name (lambda () (run-file file name (rest args))))))
+
+;;; ------------------------------------------------------------------- patches
+
+(defun cairn (&rest args)
+  "cairn's command line on ARGS: (values EXIT-CODE OUTPUT ERRORS)."
+  (let* ((err (make-string-output-stream))
+         (code nil)
+         (text (with-output-to-string (*standard-output*)
+                 (let ((*error-output* err))
+                   (setf code (funcall (find-symbol "MAIN" "CAIRN-CLI") args))))))
+    (values code text (get-output-stream-string err))))
+
+(defun text-lines (s) (remove "" (uiop:split-string s :separator '(#\Newline #\Return)) :test #'string=))
+
+(defun patch-repo (repo dir)
+  "REPO's patches in DIR/REPO-NAME/BRANCH/; a list of (BRANCH COUNT NOTE), and whether it has
+   uncommitted changes."
+  (let ((root (native repo)))
+    ;; a checkout cloned before cairn kept remote-tracking refs cannot say what is pushed
+    (unless (text-lines (nth-value 1 (cairn "-C" root "branch" "-r")))
+      (complain "~a has no remote-tracking branches: fetching" (repo-name repo))
+      (multiple-value-bind (code text errors) (cairn "-C" root "fetch")
+        (declare (ignore text))
+        (unless (eql code 0)
+          (complain "~a: fetch failed, so no patches: ~a" (repo-name repo) (string-trim '(#\Newline) errors))
+          (return-from patch-repo (values nil nil))))))
+  (let* ((root (native repo))
+         (branches (mapcar (lambda (l) (string-trim "* " l))
+                           (text-lines (nth-value 1 (cairn "-C" root "branch")))))
+         (dirty (some (lambda (l) (not (uiop:string-prefix-p "??" l)))
+                      (text-lines (nth-value 1 (cairn "-C" root "status" "-s")))))
+         (made '()))
+    (dolist (b branches)
+      (unless (uiop:string-prefix-p "(" b)                ; (HEAD detached at ...)
+        (let ((out (under dir "~a/~a/" (repo-name repo) b)))
+          (dolist (old (directory (under out "*.patch"))) (delete-file old))
+          (multiple-value-bind (code text errors)
+              (cairn "-C" root "format-patch" "--unpushed" b "-o" (native out))
+            (if (eql code 0)
+                ;; cairn says on stderr what it left out as already upstream (a rebased branch)
+                (let ((n (length (text-lines text))) (note (first (text-lines errors))))
+                  (when (or (plusp n) note) (push (list b n note) made)))
+                (complain "~a ~a: format-patch failed: ~a" (repo-name repo) b (string-trim '(#\Newline) errors)))))))
+    (values (nreverse made) dirty)))
+
+(defun patch (ws args)
+  "Every local branch's unpushed commits, in every checkout of the org, as patches under DIR."
+  (when (rest args) (die "patch [DIR]"))
+  (let ((dir (dir-path (merge-pathnames (dir-path (or (first args) "patches")) (dir-path (uiop:getcwd)))))
+        (any nil) (dirty '()))
+    (unless (find-package "CAIRN-CLI")
+      (handler-bind ((warning #'muffle-warning))
+        (let ((*standard-output* (make-broadcast-stream))) (asdf:load-system "cairn/cli"))))
+    (dolist (repo (org-repos ws))
+      (multiple-value-bind (made unclean) (patch-repo repo dir)
+        (when unclean (push (repo-name repo) dirty))
+        (loop for (b n note) in made
+              do (when (plusp n) (setf any t))
+                 (format t "~a ~a: ~d patch~a~@[ (~a)~]~%" (repo-name repo) b n (if (= n 1) "" "es") note))))
+    (if any
+        (format t "~&in ~a; on a machine with git:  git -C REPO am ~a~aREPO~aBRANCH~a*.patch~%"
+                (native dir) (native dir) #1=(if (windows-p) #\\ #\/) #1# #1#)
+        (format t "~&no commits that a remote does not have~%"))
+    (when dirty
+      (format t "uncommitted changes, which are in no patch: ~{~a~^, ~}~%" (reverse dirty)))
+    (finish-output)
+    (uiop:quit 0)))
 
 (defun main (&optional (args (arguments)) (ws (default-workspace)))
   (cond ((equal (first args) "run") (run ws (rest args)))
         ((equal (first args) "path") (path ws (rest args)) (uiop:quit 0))
-        (t (die "run.lisp: run NAME [ARG ...], or path [--bin]"))))
+        ((equal (first args) "patch")
+         (in-program ws "cairn" (lambda () (patch ws (rest args)))))
+        (t (die "run.lisp: run NAME [ARG ...], path [--bin], or patch [DIR]"))))
 
 ;; loaded by boot/kiln.lisp, this only defines
 (unless (find-package "KILN") (main))

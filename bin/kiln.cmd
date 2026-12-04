@@ -2,6 +2,7 @@
 REM run and path go first: delayed expansion would eat the ! in an argument.
 if /I "%~1"=="run" goto lisp
 if /I "%~1"=="path" goto lisp
+if /I "%~1"=="patch" goto lisp
 setlocal enabledelayedexpansion
 REM  kiln.cmd -- kiln's desktop viewer on Windows.
 REM
@@ -19,8 +20,9 @@ REM    kiln build-view              force a rebuild of glass-view.exe
 REM
 REM    kiln run NAME [ARG ...]      WORKSPACE\NAME\bin\NAME, when that is a Lisp script
 REM    kiln path [--bin]            the org's checkouts (their bin directories), ;-joined
+REM    kiln patch [DIR]             every branch's unpushed commits, as patches for git am
 REM
-REM  Those two need only modus (vessel.exe, or KILN_MODUS).  Everything else -- build, run, config, bundle -- lives in bin/kiln on a
+REM  Those three need only modus (vessel.exe, or KILN_MODUS).  Everything else -- build, run, config, bundle -- lives in bin/kiln on a
 REM  POSIX box.
 
 set HERE=%~dp0
@@ -114,6 +116,7 @@ echo   kiln view [host] [port]    a native window onto a glass desktop
 echo   kiln build-view            rebuild glass-view.exe
 echo   kiln run NAME [ARG ...]    run NAME\bin\NAME from the workspace, under modus
 echo   kiln path [--bin]          the org's checkouts here, as a ;-joined list
+echo   kiln patch [DIR]           unpushed commits in every checkout, as patches
 echo.
 echo Windows is a client here: build/run/config/bundle live in bin/kiln on POSIX.
 exit /b 0
@@ -137,8 +140,10 @@ for %%F in ("%MODUS%") do set "KILN_RUN_CORE=%%~zF-%%~tF.core"
 set "KILN_RUN_CORE=%KILN_RUN_CORE:/=%"
 set "KILN_RUN_CORE=%KILN_RUN_CORE::=%"
 set "KILN_RUN_CORE=%KILN_RUN_CORE: =%"
-set "CORE=%ROOT%\.kiln\run\%~2\%KILN_RUN_CORE%"
-if /I "%~1"=="run" if exist "%CORE%" (
+set "PROGRAM=%~2"
+if /I "%~1"=="patch" set "PROGRAM=cairn"
+set "CORE=%ROOT%\.kiln\run\%PROGRAM%\%KILN_RUN_CORE%"
+if /I not "%~1"=="path" if exist "%CORE%" (
   "%MODUS%" --core "%CORE:\=/%" --script "%KILN:\=/%/boot/run.lisp" %*
   goto lispdone
 )

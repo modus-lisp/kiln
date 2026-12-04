@@ -24,6 +24,8 @@
 #   kiln run NAME [ARG]   NAME/bin/NAME from the workspace, with those arguments
 #   kiln path [--bin]     the workspace's checkouts of the org (or their bin directories),
 #                         joined as PATH is
+#   kiln patch [DIR]      every local branch's commits that no remote has, in every checkout,
+#                         as patches for git am (DIR/REPO/BRANCH; default ./patches)
 #   kiln windows          on a Windows PC: build modus.exe with modus, install vessel's apps
 #                         (Hello 3D, Storybook, chirp) in the Start menu
 #
@@ -3466,6 +3468,12 @@ cmd_path() {
   printf '%s\n' "$out"
 }
 
+# Patches for what this machine cannot push: boot/run.lisp, under SBCL, with cairn's format-patch.
+cmd_patch() {
+  have_sbcl || die "no sbcl on PATH (or KILN_SBCL is not executable)"
+  MODUS_LISP="${MODUS_LISP:-$KILN_ROOT}" "$KILN_SBCL" --script "$ROOT/boot/run.lisp" patch "$@"
+}
+
 cmd_windows() {
   # VESSEL'S APPS ON THIS WINDOWS PC, installed: modus.exe built from the workspace's modus checkout by modus itself
   # (dist's release builder; no SBCL), put in %LOCALAPPDATA%\Programs\Vessel as vessel.exe, and Hello 3D, the
@@ -3828,6 +3836,7 @@ case "${1:-}" in
   sync)  shift; cmd_sync "$@" ;;
   run)   shift; cmd_run "$@" ;;
   path)  shift; cmd_path "$@" ;;
+  patch) shift; cmd_patch "$@" ;;
   windows) shift; cmd_windows "$@" ;;
   ""|-h|--help|help) usage ;;
   *) die "unknown command: $1 (try --help)" ;;

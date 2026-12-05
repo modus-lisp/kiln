@@ -3569,7 +3569,7 @@ cmd_lock() {
 #                    audio, video, images and PDFs; never taking a type over from the app that has it
 #   The app is made with no Apple tool at all: vessel's host/build/build-mac-app.lisp writes the executable, its
 #                    Info.plist and its icon, the image makes its window and components itself (vessel's
-#                    mac-host.lisp, mac-ui.lisp ...), and kiln's signer signs it (boot/sign.lisp: modus's
+#                    mac-host.lisp, mac-ui.lisp ...), and kiln's signer signs it (boot/sign.lisp: vessel's
 #                    host/build/macho-sign.lisp, the keychain's identity by vessel's darwin-sign.lisp -- MODUS_MAC_IDENTITY
 #                    names it, "Apple Development" by default).  The first build asks for the keychain once.
 #                    (--no-tools, which asked for this before it was the only way, is still accepted.)

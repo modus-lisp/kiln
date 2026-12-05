@@ -140,6 +140,8 @@
 (load (concatenate 'string *kiln-vessel* "/now-playing.lisp"))
 ;; the device's motion (CoreMotion from Lisp), for the watch storybook's motion story
 (load (concatenate 'string *kiln-vessel* "/motion.lisp"))
+(load (concatenate 'string *kiln-vessel* "/sound.lisp"))
+(load (concatenate 'string *kiln-vessel* "/link.lisp"))
 (load (concatenate 'string *kiln-vessel* "/ios-storybook.lisp"))
 (load (concatenate 'string *kiln-vessel* "/watch-storybook.lisp"))
 (load (concatenate 'string *kiln-vessel* "/actions.lisp"))

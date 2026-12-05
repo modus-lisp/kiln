@@ -37,6 +37,8 @@
 (load (concatenate 'string *kiln-vessel* "/darwin-c.lisp"))
 (load (concatenate 'string *kiln-vessel* "/darwin-host.lisp"))
 (load (concatenate 'string *kiln-vessel* "/darwin-ui.lisp"))
+;; the watch's motion (CoreMotion through darwin-c.lisp, as the phone's), for the storybook's motion story
+(load (concatenate 'string *kiln-vessel* "/motion.lisp"))
 (load (concatenate 'string *kiln-vessel* "/watch-storybook.lisp"))
 
 (let ((r (modus-int::%jit-eager-all)))

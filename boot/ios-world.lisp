@@ -138,6 +138,8 @@
 (load (concatenate 'string *kiln-vessel* "/microphone.lisp"))
 ;; Now Playing and the media keys (the former NowPlaying.swift), for the storybook's playing story
 (load (concatenate 'string *kiln-vessel* "/now-playing.lisp"))
+;; the device's motion (CoreMotion from Lisp), for the watch storybook's motion story
+(load (concatenate 'string *kiln-vessel* "/motion.lisp"))
 (load (concatenate 'string *kiln-vessel* "/ios-storybook.lisp"))
 (load (concatenate 'string *kiln-vessel* "/watch-storybook.lisp"))
 (load (concatenate 'string *kiln-vessel* "/actions.lisp"))

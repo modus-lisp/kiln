@@ -348,9 +348,9 @@ suite_storybook() {
   else fail "dynamics: drop me at y $dy, then $ey"; fi
   tap "keyboard";  expect "bottom field" 3
   p=$(center_of "bottom field"); ky=${p#* }
-  tap "raise keyboard"; sleep 1                  # posts the keyboard's notification: the field lifts out of its way
+  tap "pretend keyboard up"; sleep 1                  # posts the keyboard's notification: the field lifts out of its way
   p=$(center_of "bottom field"); ry=${p#* }
-  tap "lower keyboard"; sleep 1                  # and the keyboard going down returns it
+  tap "pretend keyboard down"; sleep 1                  # and the keyboard going down returns it
   p=$(center_of "bottom field"); ly=${p#* }
   if [ "${ry:-9999}" -lt "${ky:-0}" ] && [ "${ly:-0}" -eq "${ky:-0}" ]; then ok "keyboard: field lifted from y $ky to y $ry, then back to $ly"
   else fail "keyboard: field at y $ky, raised to $ry, lowered to $ly"; fi

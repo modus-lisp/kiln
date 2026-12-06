@@ -143,10 +143,11 @@ set "KILN_RUN_CORE=%KILN_RUN_CORE: =%"
 set "PROGRAM=%~2"
 if /I "%~1"=="patch" set "PROGRAM=cairn"
 set "CORE=%ROOT%\.kiln\run\%PROGRAM%\%KILN_RUN_CORE%"
-if /I not "%~1"=="path" if exist "%CORE%" (
-  "%MODUS%" --core "%CORE:\=/%" --script "%KILN:\=/%/boot/run.lisp" %*
-  goto lispdone
-)
+REM %* stays out of ( ) blocks: there an unquoted ) in an argument would end the block
+if /I "%~1"=="path" goto nocore
+if not exist "%CORE%" goto nocore
+"%MODUS%" --core "%CORE:\=/%" --script "%KILN:\=/%/boot/run.lisp" %*
+exit /b %ERRORLEVEL%
+:nocore
 "%MODUS%" --script "%KILN:\=/%/boot/run.lisp" %*
-:lispdone
 exit /b %ERRORLEVEL%

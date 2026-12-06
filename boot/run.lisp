@@ -172,7 +172,7 @@
 (defun arguments ()
   (if (modus-windows-p)
       (mapcar #'car (own-arguments))
-      ;; sbcl --script FILE ARG... keeps "--script FILE" in its argv; modus does not
+      ;; modus --script FILE ARG... keeps "--script FILE" in its argv; SBCL does not
       (let ((argv sb-ext:*posix-argv*))
         (if (equal (second argv) "--script") (cdddr argv) (rest argv)))))
 
@@ -286,7 +286,10 @@
          (new (under core "new-~d.core" (w32 :u32 "kernel32.dll!GetCurrentProcessId")))
          (exe (self-exe)))
     (complain "saving a core for ~a (seconds, once)..." name)
-    (dolist (f (directory (under core "*.core"))) (ignore-errors (delete-file f)))
+    ;; Only this core is replaced (MoveFileExW below).  Its neighbours are other modus.exes'
+    ;; -- kiln.cmd's vessel.exe and the release's modus-kiln-windows-x64.exe each have their
+    ;; own -- and deleting them made two that took turns rebuild on every run.  A core is read
+    ;; in and its file closed, so the one running can be replaced.
     (set-env "KILN_RUN_BUILD" (substitute #\/ #\\ (namestring new)))
     (set-env "KILN_ROOT" (native ws))
     (set-env "MODUS_LISP" nil)
@@ -295,7 +298,21 @@
     (cond ((and (probe-file new)
                 (w32 :bool "kernel32.dll!MoveFileExW" (native new) (native core) 1))
            t)
-          (t (complain "no core for ~a: going on without one (~a)" name (native log)) nil))))
+          (t (complain "no core for ~a: going on without one (~a)" name (native log))
+             (with-open-file (s (failed-marker core) :direction :output :if-exists :supersede)
+               (format s "~a~%" (native log)))
+             nil))))
+
+(defun failed-marker (core) (under core "~a.failed" (pathname-name core)))
+
+(defun failed-since-p (core)
+  "True when saving CORE failed and none of the files the running core was made from has
+   changed since: saving it again would fail again, so don't spend the seconds."
+  (let ((m (probe-file (failed-marker core))))
+    (and m *core-sources*
+         (let ((when (file-write-date m)))
+           (loop for (file) in *core-sources*
+                 always (let ((st (stamp file))) (and st (<= (cdr st) when))))))))
 
 (defun in-program (ws name thunk)
   "THUNK, run where NAME's systems are loaded: in NAME's core (on modus on Windows: saved, or this
@@ -312,7 +329,7 @@
              (when (and (program-system name)
                         ;; a core that is there but is not the one running has not been looked at
                         (or (and (null *core-of*) (probe-file core))
-                            (make-core ws name core)))
+                            (and (not (failed-since-p core)) (make-core ws name core))))
                (unless (null *core-of*) (set-env "KILN_RUN_AGAIN" "1"))
                (set-env "KILN_ROOT" (native ws))
                (set-env "MODUS_LISP" nil)
@@ -320,7 +337,14 @@
                (let ((code (start (self-exe)
                                   (format nil "~a --core ~a --script ~a ~a" (quoted (self-exe)) (quoted core)
                                           (quoted *self*) (command-tail)))))
-                 (when code (uiop:quit code)))))
+                 (when code (uiop:quit code))))
+             ;; No new core.  In a stale one the program's systems are loaded at their old
+             ;; versions: load them again, so what runs is what is on disk -- or the error
+             ;; that kept the core from being saved is shown.
+             (when (equal *core-of* name)
+               (handler-bind ((warning #'muffle-warning))
+                 (let ((*standard-output* (make-broadcast-stream)))
+                   (asdf:load-system (program-system name))))))
            (funcall thunk)))))
 
 (defun run (ws args)

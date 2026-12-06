@@ -236,6 +236,12 @@
     (copy-file exe vessel)
     (add-manifest vessel)
     (note "installed ~a" (win vessel))
+    ;; kiln run's cores were saved by the old vessel.exe, and a core only loads in the build
+    ;; that saved it; kiln.cmd names them by the exe's size and minute, which a rebuild can
+    ;; repeat, so drop them rather than trust the name
+    (let ((cores (merge-pathnames ".kiln/run/" ws)))
+      (when (uiop:directory-exists-p cores)
+        (uiop:delete-directory-tree cores :validate t :if-does-not-exist :ignore)))
     (run (list vessel "--script" (merge-pathnames "vessel/windows/install.lisp" ws))
          :log log :env `(("VESSEL_INSTALL_EXE" . ,(win vessel))))
     (let ((lines (remove-if-not (lambda (l) (uiop:string-prefix-p "install:" l))

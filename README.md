@@ -17,8 +17,9 @@ bin/kiln local --view  # the desktop, in a window here
 bin/kiln desktop       # ...or the works: a window, a Lisp listener, voice and ears
 ```
 
-There was a container image as well (`kiln container`, `kiln run`, `kiln vnc`); it
-was dropped on 2026-12-01. Everything it did, `kiln local` does on this machine.
+There was a container image as well (`kiln container`, `kiln vnc`, and a `kiln run` that
+started it); it was dropped on 2026-12-01. Everything it did, `kiln local` does on this
+machine. `kiln run` now runs a program from the workspace (below).
 
 A kiln is where you fire what you've shaped — the step that turns worked clay
 into something that holds its form. The workspace is the clay; this is the

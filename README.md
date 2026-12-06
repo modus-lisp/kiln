@@ -7,6 +7,10 @@ from-scratch desktop environment, its window manager, its text rasterizer, its
 TLS stack, its git, its browser — and sets it up and runs it here, on SBCL. It
 puts a real OPEN LOOK desktop in a window on your screen, or serves it over VNC.
 
+On Windows it needs no SBCL, git or bash: see [On Windows](#on-windows-with-nothing-but-modusexe).
+Only want a Lisp REPL or the desktop? The [release zip](https://github.com/modus-lisp/dist/tree/main/bin)
+has both ready to run, with no build.
+
 ```sh
 bin/kiln build         # once — sets THIS machine up: the workspace, and a core
 bin/kiln local --view  # the desktop, in a window here
@@ -293,8 +297,9 @@ with it, recording the commit each repo came from.
 
 ## On Windows, with nothing but modus.exe
 
-On Windows you don't need git, bash, SBCL or administrator rights. All you need is the
-dist release's `modus-kiln-windows-x64.exe`: a modus builder with kiln, and kiln's
+On Windows you don't need git, bash, SBCL or administrator rights. All you need is
+`modus-kiln-windows-x64.exe` from the newest dated folder in
+[modus-lisp/dist `bin/`](https://github.com/modus-lisp/dist/tree/main/bin) (checked against its `SHA256SUMS`): a modus builder with kiln, and kiln's
 git (cairn and what it loads), packed inside it as source. Run it from the directory
 that is to become the workspace:
 
@@ -304,6 +309,10 @@ modus-kiln-windows-x64.exe --kiln sync      &REM every repo in repos.lock, clone
 modus-kiln-windows-x64.exe --kiln windows   &REM sync, build modus.exe from the checkout, install
 modus-kiln-windows-x64.exe --kiln help
 ```
+
+Expect it to take a while the first time: on one PC, `sync` took about 29 minutes (most of it
+fetching full histories) and `windows` about 46 more.  If you only want to run Lisp, the
+release zip's `repl.cmd` needs neither.
 
 `sync` clones whatever is missing and fast-forwards whatever can be fast-forwarded
 safely. It leaves alone anything with uncommitted changes, a detached HEAD or a diverged branch.

@@ -50,7 +50,7 @@
     (%kiln-unpack pack dir))
   (asdf:initialize-source-registry
    `(:source-registry
-     ,@(loop for r in '("cairn" "seal" "conch" "cram" "natrium")
+     ,@(loop for r in '("cairn" "seal" "conch" "cram" "natrium" "cl-transport")
              collect (list :directory (merge-pathnames (concatenate 'string r "/") dir)))
      :ignore-inherited-configuration))
   (handler-bind ((warning #'muffle-warning))

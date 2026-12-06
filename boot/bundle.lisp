@@ -23,8 +23,9 @@
 
 (load (merge-pathnames "modus/scripts/ape-segments.lisp" *workspace*))
 
-(defparameter *closure* '("cairn" "seal" "conch" "cram" "natrium")
-  "cairn and what it loads: no third-party dependency anywhere in it.")
+(defparameter *closure* '("cairn" "seal" "conch" "cram" "natrium" "cl-transport")
+  "cairn and what it loads: no third-party dependency anywhere in it.  boot/main.lisp's
+   source registry names the same repositories.")
 
 (defun bundle-args ()
   (let ((argv (or (and (find-package "SB-EXT")
@@ -43,11 +44,13 @@
   (substitute #\/ #\\ (enough-namestring (truename path) (truename root))))
 
 (defun repo-files (repo)
-  "REPO's .asd files, LICENSE and everything under src/, as (RELPATH . PATHNAME)."
+  "REPO's .asd files, LICENSE, everything under src/ and any bin/*.lisp (cairn/cli, which
+   kiln patch loads, is cairn's bin/cairn.lisp), as (RELPATH . PATHNAME)."
   (let* ((root (merge-pathnames (concatenate 'string repo "/") *workspace*))
          (files (append (directory (merge-pathnames "*.asd" root))
                         (directory (merge-pathnames "LICENSE" root))
-                        (directory (merge-pathnames "src/**/*.*" root)))))
+                        (directory (merge-pathnames "src/**/*.*" root))
+                        (directory (merge-pathnames "bin/*.lisp" root)))))
     (unless files (error "bundle: no ~a in ~a" repo *workspace*))
     (loop for f in files
           when (pathname-name f)

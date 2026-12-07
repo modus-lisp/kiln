@@ -25,6 +25,11 @@ screendump).  The checks:
   usbmouse a move of (+37, -23) moves the desk's pointer by exactly that, through the USB mouse
   ps2mouse then the USB keyboard and mouse are unplugged and the same move goes through PS/2
   ps2kbd   (setq *ps2* (* 7 6)) typed on the PS/2 keyboard into the Terminal reads back as 42
+  entropy  the desk made its randomness from the scratch disk's seed sector and timing jitter
+  ssh      (ssh "USER@10.0.2.2:PORT") typed into the Terminal logs in to a throwaway OpenSSH
+           server on this machine (its own host key, the desk's public key as its only
+           authorized key), and a command typed into that session runs there: SSH out from a
+           desk with no threads
 
 Exit 0 when every check passes.  The desk's log region must be where the disk's core says
 (kiln t420's --log-lba; this script's default is kiln's, 262144).  Needs qemu-system-x86_64 and
@@ -49,8 +54,9 @@ OVMF_VARS = os.environ.get('OVMF_VARS', '/usr/share/OVMF/OVMF_VARS.fd')
 work = tempfile.mkdtemp(prefix='t420-x64-qemu-', dir=os.path.dirname(os.path.abspath(DISK)))
 usb = os.path.join(work, 'usb.img')
 with open(usb, 'wb') as f:                      # sparse, a partition table's signature, room for the log
-    f.truncate((CMD_LBA + 64) * 512)
+    f.truncate((LOG_LBA + 4096) * 512)
     f.seek(510); f.write(b'\x55\xaa')
+    f.seek((LOG_LBA + 4032) * 512); f.write(b'T4SEED\0\0' + os.urandom(96))
 shutil.copy(OVMF_VARS, os.path.join(work, 'vars.fd'))
 sock = os.path.join(work, 'qmp.sock')
 qemu = subprocess.Popen(
@@ -131,7 +137,8 @@ def click(x, y, button='left'):
         qmp('input-send-event', {'events': [{'type': 'btn', 'data': {'down': down, 'button': button}}]})
         time.sleep(0.1)
 KEYS = {' ': ['spc'], '(': ['shift', '9'], ')': ['shift', '0'], '*': ['shift', '8'],
-        '-': ['minus'], '+': ['shift', 'equal']}
+        '-': ['minus'], '+': ['shift', 'equal'], '"': ['shift', 'apostrophe'], '@': ['shift', '2'],
+        ':': ['shift', 'semicolon'], '.': ['dot'], '/': ['slash'], '_': ['shift', 'minus']}
 def type_text(s):
     for ch in s:
         keys = KEYS.get(ch, [ch.lower()])
@@ -224,6 +231,44 @@ try:
         if u == '42': break
         time.sleep(3)
     check('ps2kbd', u == '42', '*PS2* read back as %r' % u)
+    e = log_text()
+    check('entropy', 'entropy: pool from disk+jitter, the SSH identity from the disk' in e,
+          [l for l in e.splitlines() if l.startswith('entropy')])
+    # SSH OUT: a throwaway sshd on this machine (QEMU's user network: the guest's 10.0.2.2)
+    pub = channel('(kiln-zero-ssh:ssh-pubkey)', 120)
+    sd = os.path.join(work, 'sshd'); os.makedirs(sd)
+    subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', os.path.join(sd, 'host')], check=True)
+    with open(os.path.join(sd, 'keys'), 'w') as f:
+        f.write((pub or '').strip('"') + '\n')
+    ps = socket.socket(); ps.bind(('127.0.0.1', 0)); sport = ps.getsockname()[1]; ps.close()
+    with open(os.path.join(sd, 'config'), 'w') as f:
+        f.write('Port %d\nListenAddress 127.0.0.1\nHostKey %s\nAuthorizedKeysFile %s\nPidFile %s\n'
+                'UsePAM no\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n'
+                'LogLevel VERBOSE\n' % (sport, os.path.join(sd, 'host'), os.path.join(sd, 'keys'),
+                                        os.path.join(sd, 'pid')))
+    sshd = subprocess.Popen(['/usr/sbin/sshd', '-D', '-e', '-f', os.path.join(sd, 'config')],
+                            stdout=subprocess.DEVNULL, stderr=open(os.path.join(sd, 'log'), 'w'))
+    try:
+        time.sleep(1)
+        user = os.environ.get('USER') or subprocess.run(['id', '-un'], capture_output=True, text=True).stdout.strip()
+        marker = os.path.join(sd, 'ran')
+        t0 = time.time()
+        type_text('(ssh "%s@10.0.2.2:%d")' % (user, sport))
+        end = time.time() + float(os.environ.get('SMOKE_SSH_S', '300')); slog = ''
+        while time.time() < end and 'Accepted publickey' not in slog and qemu.poll() is None:
+            time.sleep(2); slog = open(os.path.join(sd, 'log')).read()
+        took = time.time() - t0
+        if 'Accepted publickey' in slog:
+            time.sleep(5)                                    # the shell, and its prompt
+            type_text('touch %s' % marker)
+            end = time.time() + 60
+            while time.time() < end and not os.path.exists(marker):
+                time.sleep(1)
+        ok = os.path.exists(marker)
+        check('ssh', ok, ('logged in after %.0f s, and the typed command ran' % took) if ok else
+              'pubkey %r; sshd: %s' % (pub, ' | '.join(slog.strip().splitlines()[-4:])))
+    finally:
+        sshd.kill(); sshd.wait()
 except Stop:
     pass
 finally:

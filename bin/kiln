@@ -3116,6 +3116,19 @@ EOF
   fi
 }
 
+# THE SEED SECTOR of a T420 disk (vessel src/t420-entropy.lisp): "T4SEED" 0 0, 64 bytes the desk's
+# randomness starts from (it writes a new one each boot) and 32 its SSH identity is made from,
+# all from this machine's /dev/urandom.  The machine has no hardware generator of its own.
+t420_seed() {
+  python3 - "$1" "$2" <<'EOF' || die "kiln t420: writing the seed sector failed"
+import os, sys
+img, lba = sys.argv[1], int(sys.argv[2])
+with open(img, 'r+b') as f:
+    f.seek(lba * 512)
+    f.write((b'T4SEED\0\0' + os.urandom(64) + os.urandom(32)).ljust(512, b'\0'))
+EOF
+}
+
 cmd_t420() {
   # THE DESK ON A PC, bare-metal modus on 32-bit x86: the ThinkPad T420 first.  One disk image
   # (a USB stick or an SD card behind a USB reader; any BIOS, or a UEFI machine's CSM, boots
@@ -3129,6 +3142,8 @@ cmd_t420() {
   # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
   local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0
+  # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal)
+  local -a withs=(conch)
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
@@ -3139,9 +3154,10 @@ cmd_t420() {
       --keep) keep=1 ;;
       --log-lba) log_lba=${val:?--log-lba=SECTOR} ;;
       --x64) x64=1 ;;
+      --with) withs+=("${val:?--with=SYSTEM}") ;;
       -h|--help)
         cat >&2 <<'USAGE'
-kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64]
+kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64] [--with=SYSTEM]
   — the desk on a PC with a BIOS (or a UEFI machine's CSM), 32-bit bare-metal modus:
     write OUT.img to a USB stick or SD card and boot it.  Built and tested on a ThinkPad T420.
 
@@ -3157,11 +3173,15 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       Partition holds the image (BOOTX64.EFI) and the saved core (CORE.BIN).
                       No BIOS on the machine, so the desk drives its boot disk itself
                       (vessel src/t420-x64.lisp).  Needs OVMF, sfdisk and mtools to build.
+  --with=SYSTEM       a library (and what it depends on) installed after the desk; repeatable.
+                      conch, the Terminal's SSH client, always is: (ssh "user@host") there.
 
   KILN_MODUS / KILN_VESSEL name a modus / vessel checkout to build from instead.
   Takes ~10 minutes: the image build (~4), the install under QEMU (~5), the disk.
   On the machine: the desk comes up ~30 s after the BIOS hands over; its Terminal window
-  evaluates Lisp.  What the console prints goes to the disk's sectors from the log LBA on
+  evaluates Lisp, and (ssh "user@host") connects it to a shell -- the key to authorize is
+  (kiln-zero-ssh:ssh-pubkey), the same every boot of one disk: the disk carries the seed of it
+  and of the desk's randomness, from this machine's /dev/urandom (vessel src/t420-entropy.lisp).  What the console prints goes to the disk's sectors from the log LBA on
   (the header there holds the byte count; the text follows):
     dd if=OUT.img bs=512 skip=$((LOG+1)) count=4095 2>/dev/null | tr -d '\0'
   It also goes to 10.0.0.1:7778 as UDP once the network is up.
@@ -3184,7 +3204,7 @@ USAGE
   [[ ${#miss[@]} -eq 0 ]] || die "kiln t420: missing ${miss[*]}.
   Debian/Ubuntu:  sudo apt install sbcl git python3 qemu-system-x86 binutils gcc"
   if [[ $workspace == 0 ]]; then
-    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel modus --) || exit 1
+    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel natrium seal conch modus --) || exit 1
     note "t420: sources at repos.lock's pins in $KILN_ROOT"
   fi
   local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel} r
@@ -3231,6 +3251,11 @@ EOF
   cp "$vessel/src/t420-usb.lisp" "$sys/src/t420-usb.lisp"
   cp "$vessel/src/t420-usb-disk.lisp" "$sys/src/t420-usb-disk.lisp"
   cp "$vessel/src/t420-usb-audio.lisp" "$sys/src/t420-usb-audio.lisp"
+  # randomness with no RDRAND (a Sandy Bridge has none): the disk's seed and timing jitter, as
+  # natrium's entropy -- loaded before natrium, which looks for it as it loads
+  cp "$vessel/src/t420-entropy.lisp" "$sys/src/t420-entropy.lisp"
+  # the SSH client's transport over modus's own TCP (conch, from --with, is installed after)
+  cp "$vessel/src/zero-ssh.lisp" "$sys/src/zero-ssh.lisp"
   cp "$vessel/src/t420-gpu.lisp" "$sys/src/t420-gpu.lisp"
   # hardware video decode: reel's H.264 parser keeps the headers, references and output order,
   # and the GPU's video engine decodes (t420-video.lisp); reel's own decoder rides along
@@ -3272,7 +3297,8 @@ EOF
      (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer")
      (:file "glass-text") (:file "glass-desk")
      (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack")
-     (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-usb-audio") (:file "app") (:file "t420-gpu")
+     (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-usb-audio")
+     (:file "t420-entropy") (:file "zero-ssh") (:file "app") (:file "t420-gpu")
      (:file "reel-packages")
      (:file "reel-h264-bits") (:file "reel-h264-tables") (:file "reel-h264-scaling-tables")
      (:file "reel-h264-transform8-tables") (:file "reel-h264-params") (:file "reel-h264-picture")
@@ -3309,6 +3335,38 @@ def pieces(name, src):
 pieces("tar", "t420-desk.tar"); pieces("regular", "LiberationSans-Regular.ttf"); pieces("bold", "LiberationSans-Bold.ttf")
 pieces("mono", "LiberationMono-Regular.ttf")
 EOF
+  # THE LIBRARIES (--with, conch always): their closure, dependencies first, one tarball each
+  # (kiln zero's resolver), installed after the desk -- t420-entropy.lisp must be there before
+  # natrium loads.  Each goes to the guest as "w<i>" pieces, as the desk does.
+  local wdir=$out/with lock wsys=() wi=0 x
+  mkdir -p "$wdir"; lock=$(mktemp)
+  python3 "$ROOT/boot/image-deps.py" --out "$wdir" --root "$KILN_ROOT" --lock "$lock" \
+    --archives "$modus/test/ladder/tars" $(for a in "$HOME"/quicklisp/dists/*/archives; do [[ -d $a ]] && printf -- '--archives %s ' "$a"; done) \
+    "${withs[@]}" > "$wdir/packages.json" \
+    || { rm -f "$lock"; die "kiln t420: cannot resolve ${withs[*]} (see $wdir/packages.json)"; }
+  rm -f "$lock"
+  # what the desk already carries as its own files, and the one-thread bordeaux-threads the
+  # image has (modus's SB-THREAD surface), are left out
+  for x in $(python3 -c "import json;print(' '.join(json.load(open('$wdir/packages.json'))['order']))"); do
+    case $x in bordeaux-threads|scribe|glass|glass/*|cram|brotli-pure) continue ;; esac
+    [[ -f $wdir/$x.tar ]] || die "kiln t420: no tarball for $x in $wdir"
+    wsys+=("$x")
+    python3 - "$out" "w$wi" "$wdir/$x.tar" <<'EOF'
+import os, sys
+out, name, src = sys.argv[1:]
+d = os.path.join(out, name); os.makedirs(d, exist_ok=True)
+data = open(src, "rb").read(); entries = []
+for i in range(0, len(data), 16384):
+    chunk = data[i:i+16384]; h = 2166136261
+    for b in chunk: h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    fn = "p%04d" % (i // 16384)
+    open(os.path.join(d, fn), "wb").write(chunk)
+    entries.append('("%s/%s" %d %d)' % (name, fn, len(chunk), h))
+open(os.path.join(out, name + ".lisp"), "w").write("(" + " ".join(entries) + ")")
+EOF
+    wi=$((wi + 1))
+  done
+  note "t420: with ${wsys[*]}"
 
   # THE IMAGE: modus's bare i386 CL image, the network built in and not started (the install
   # runs it), the native tier (it stays off while the core is built: SAVELATER)
@@ -3338,6 +3396,11 @@ EOF
     echo '(defun kz-fetch (base m) (let* ((total (let ((s 0)) (dolist (e m s) (setq s (+ s (cadr e)))))) (v (make-array total :element-type (quote (unsigned-byte 8)))) (off 0)) (dolist (e m v) (let ((p (kz-piece (concatenate (quote string) base (car e)) (cadr e) (caddr e)))) (when (null p) (return nil)) (replace v p :start1 off) (setq off (+ off (cadr e)))))))'
     echo "(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/tar.lisp")))) (if *kz-tar* (length *kz-tar*) (error \"t420: the desk system did not arrive\")))"
     echo '(modus-int::install-tarball-from-bytes *kz-tar*)'
+    wi=0
+    for x in "${wsys[@]}"; do
+      echo "(progn (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/w$wi.lisp")))) (unless *kz-tar* (error \"t420: $x did not arrive\")) (modus-int::install-tarball-from-bytes *kz-tar* \"$x\") (setq *kz-tar* nil) :w$wi)"
+      wi=$((wi + 1))
+    done
     echo "(progn (setq *kz-tar* nil) (let ((reg (kz-fetch \"$base\" (quote $(cat "$out/regular.lisp")))) (bold (kz-fetch \"$base\" (quote $(cat "$out/bold.lisp"))))) (unless (and reg bold) (error \"t420: the fonts did not arrive\")) (setf glass::*font-regular* (scribe:open-font reg) glass::*font-bold* (scribe:open-font bold))) :fonts)"
     echo "(let ((mono (kz-fetch \"$base\" (quote $(cat "$out/mono.lisp"))))) (unless mono (error \"t420: the mono font did not arrive\")) (setf *kiln-mono-font* (scribe:open-font mono)) :mono)"
     # GLYPHS INTO THE CORE: the first time a character is drawn at a size, scribe rasterizes and
@@ -3390,7 +3453,8 @@ EOF
     (( log_lba > 247808 )) || die "kiln t420: --log-lba=$log_lba is inside the EFI System Partition (it ends at sector 247808)"
     (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" $((log_lba + 4096)) > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed (see $out/disk.log)"
-    [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono}
+    t420_seed "$out_img" $((log_lba + 4032))
+    [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
     return 0
   fi
@@ -3412,7 +3476,8 @@ EOF
   (( bin_sec < log_lba )) || die "kiln t420: MODUS.BIN reaches sector $bin_sec, over the log at $log_lba (--log-lba)"
   (cd "$modus" && sh scripts/pcboot.sh "$out_img" "$out/modus-desk.bin" --sectors $((log_lba + 4096)) > "$out/disk.log" 2>&1) \
     || die "kiln t420: writing the disk failed (see $out/disk.log)"
-  [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono}
+  t420_seed "$out_img" $((log_lba + 4032))
+  [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*}
   note "t420: $out_img ($(du -h "$out_img" | cut -f1)) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
 }
 

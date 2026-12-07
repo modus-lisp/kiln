@@ -3129,6 +3129,17 @@ with open(img, 'r+b') as f:
 EOF
 }
 
+# The 6205's firmware FILE written raw at sector LBA of IMG (past the log region, extending the
+# disk); nothing when FILE is empty.  The core was told LBA and the length (*T4I-FW-LBA*).
+t420_wifi_firmware() {
+  local img=$1 fw=$2 lba=$3
+  [[ -n $fw ]] || return 0
+  dd if="$fw" of="$img" bs=512 seek="$lba" conv=notrunc status=none \
+    || die "kiln t420: writing the WiFi firmware failed"
+  # whole sectors: a disk presents only those, and the file's last bytes would be cut off
+  truncate -s %512 "$img"
+}
+
 cmd_t420() {
   # THE DESK ON A PC, bare-metal modus on 32-bit x86: the ThinkPad T420 first.  One disk image
   # (a USB stick or an SD card behind a USB reader; any BIOS, or a UEFI machine's CSM, boots
@@ -3141,7 +3152,7 @@ cmd_t420() {
   # 16 KB pieces each checked against an FNV-1a manifest), set the core's restart hook to the
   # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
-  local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0
+  local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0 wifi_fw=""
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal)
   local -a withs=(conch)
   while [[ $# -gt 0 ]]; do
@@ -3154,10 +3165,12 @@ cmd_t420() {
       --keep) keep=1 ;;
       --log-lba) log_lba=${val:?--log-lba=SECTOR} ;;
       --x64) x64=1 ;;
+      --wifi-firmware) wifi_fw=${val:?--wifi-firmware=FILE} ;;
       --with) withs+=("${val:?--with=SYSTEM}") ;;
       -h|--help)
         cat >&2 <<'USAGE'
 kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64] [--with=SYSTEM]
+          [--wifi-firmware=FILE]
   — the desk on a PC with a BIOS (or a UEFI machine's CSM), 32-bit bare-metal modus:
     write OUT.img to a USB stick or SD card and boot it.  Built and tested on a ThinkPad T420.
 
@@ -3175,6 +3188,9 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       (vessel src/t420-x64.lisp).  Needs OVMF, sfdisk and mtools to build.
   --with=SYSTEM       a library (and what it depends on) installed after the desk; repeatable.
                       conch, the Terminal's SSH client, always is: (ssh "user@host") there.
+  --wifi-firmware=FILE  the Intel 6205's firmware (iwlwifi-6000g2a-6.ucode from linux-firmware,
+                      not shipped here), written raw just past the log region; the core is
+                      told where, for vessel src/t420-wifi.lisp's (T4I-UP)
 
   KILN_MODUS / KILN_VESSEL name a modus / vessel checkout to build from instead.
   Takes ~10 minutes: the image build (~4), the install under QEMU (~5), the disk.
@@ -3192,6 +3208,7 @@ USAGE
     shift
   done
   [[ -n $out_img ]] || die "kiln t420: --sd-image=OUT.img is required (try --help)"
+  [[ -z $wifi_fw || -f $wifi_fw ]] || die "kiln t420: no WiFi firmware file $wifi_fw"
   out_img=$(realpath -m "$out_img")
   local -a miss=(); local c
   have_sbcl || miss+=("sbcl")
@@ -3251,6 +3268,7 @@ EOF
   cp "$vessel/src/t420-usb.lisp" "$sys/src/t420-usb.lisp"
   cp "$vessel/src/t420-usb-disk.lisp" "$sys/src/t420-usb-disk.lisp"
   cp "$vessel/src/t420-usb-audio.lisp" "$sys/src/t420-usb-audio.lisp"
+  cp "$vessel/src/t420-wifi.lisp" "$sys/src/t420-wifi.lisp"
   # randomness with no RDRAND (a Sandy Bridge has none): the disk's seed and timing jitter, as
   # natrium's entropy -- loaded before natrium, which looks for it as it loads
   cp "$vessel/src/t420-entropy.lisp" "$sys/src/t420-entropy.lisp"
@@ -3297,7 +3315,7 @@ EOF
      (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer")
      (:file "glass-text") (:file "glass-desk")
      (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack")
-     (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-usb-audio")
+     (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-usb-audio") (:file "t420-wifi")
      (:file "t420-entropy") (:file "zero-ssh") (:file "app") (:file "t420-gpu")
      (:file "reel-packages")
      (:file "reel-h264-bits") (:file "reel-h264-tables") (:file "reel-h264-scaling-tables")
@@ -3413,6 +3431,7 @@ EOF
     # glass caches a glyph at (glass/text.lisp %GLYPH-ENTRY), and the cache ships in the core.
     echo '(let ((n 0)) (flet ((warm (chars size font) (dotimes (i (length chars)) (let ((gid (scribe:font-glyph-index font (char-code (char chars i))))) (dotimes (q 4) (glass::%glyph-entry font gid size q) (incf n)))))) (let ((ascii (make-string 95))) (dotimes (i 95) (setf (char ascii i) (code-char (+ 32 i)))) (dolist (sz (list 12 13 14 16 17)) (warm ascii sz (glass:default-font))) (dolist (sz (list 12 13 14 16 17 22)) (warm ascii sz (glass:default-font t))) (warm "0123456789:" 40 (glass:default-font)) (warm ascii 14 *kiln-mono-font*))) n)'
     echo "(progn (setq *t4-log-lba* $log_lba *t4-cmd-lba* $((log_lba + 2560))) :log-lba)"
+    [[ -z $wifi_fw ]] || echo "(progn (setq *t4i-fw-lba* $((log_lba + 4096)) *t4i-fw-bytes* $(stat -c %s "$wifi_fw")) :wifi-firmware)"
     echo '(progn (glass.desk:make-desk (glass:make-framebuffer 64 48)) (setq modus-int::*core-restart-hook* (quote kiln-t420-main)) :desk)'
     # EVERYTHING NATIVE BEFORE THE SAVE: the tier translates a function at its first call,
     # so whatever the install did not call -- the Terminal, each Settings pane, the players --
@@ -3454,6 +3473,7 @@ EOF
     (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" $((log_lba + 4096)) > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed (see $out/disk.log)"
     t420_seed "$out_img" $((log_lba + 4032))
+    t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
     [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
     return 0
@@ -3477,6 +3497,7 @@ EOF
   (cd "$modus" && sh scripts/pcboot.sh "$out_img" "$out/modus-desk.bin" --sectors $((log_lba + 4096)) > "$out/disk.log" 2>&1) \
     || die "kiln t420: writing the disk failed (see $out/disk.log)"
   t420_seed "$out_img" $((log_lba + 4032))
+  t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
   [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*}
   note "t420: $out_img ($(du -h "$out_img" | cut -f1)) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
 }

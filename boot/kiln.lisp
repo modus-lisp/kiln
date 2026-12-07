@@ -24,7 +24,7 @@
   (finish-output))
 
 (define-condition kiln-error (error) ((text :initarg :text :reader kiln-error-text))
-  (:report (lambda (c s) (write-string (kiln-error-text c) s))))
+  (:report (lambda (c s) (write-string (slot-value c 'text) s))))
 (defun die (fmt &rest args) (error 'kiln-error :text (format nil "~?" fmt args)))
 
 ;;; ------------------------------------------------------------------ the workspace

@@ -3540,7 +3540,7 @@ USAGE
 
   cp -f "$tree/modus.exe" "$dest/vessel.exe"
   # Windows 10 compatibility, so Windows does not treat it as an older app (child windows may then be layered: a
-  # view can fade).  mt.exe is the Windows SDK's; without it the exe runs as it is.
+  # view can fade), and Common Controls 6, so Windows' own controls are drawn in the current style.  mt.exe is the Windows SDK's; without it the exe runs as it is.
   local mt
   mt=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/mt.exe 2>/dev/null | sort | tail -1)
   if [[ -n $mt ]]; then
@@ -3550,6 +3550,12 @@ USAGE
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application>
   </compatibility>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
+                        processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
 </assembly>
 XML
     "$mt" -nologo -manifest "$(cygpath -w "$state/vessel.exe.manifest")" \

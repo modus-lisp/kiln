@@ -160,13 +160,20 @@
   <compatibility xmlns=\"urn:schemas-microsoft-com:compatibility.v1\">
     <application><supportedOS Id=\"{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}\"/></application>
   </compatibility>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type=\"win32\" name=\"Microsoft.Windows.Common-Controls\" version=\"6.0.0.0\"
+                        processorArchitecture=\"*\" publicKeyToken=\"6595b64144ccf1df\" language=\"*\"/>
+    </dependentAssembly>
+  </dependency>
 </assembly>
 ")
 
 (defun add-manifest (exe)
   "Windows 10 compatibility, so Windows does not treat EXE as an older app (child windows
-   may then be layered: a view can fade).  bin/kiln uses the SDK's mt.exe; this is the
-   call mt.exe makes, UpdateResourceW: RT_MANIFEST (24), resource 1."
+   may then be layered: a view can fade), and Common Controls 6, so Windows' own controls
+   and dialogs are drawn in the current style rather than Windows 95's.  bin/kiln uses the
+   SDK's mt.exe; this is the call mt.exe makes, UpdateResourceW: RT_MANIFEST (24), resource 1."
   (let ((data (map '(vector (unsigned-byte 8)) #'char-code *compatibility-manifest*))
         (h (w32 :ptr "kernel32.dll!BeginUpdateResourceW" (win exe) 0)))
     (if (invalid-handle-p h)

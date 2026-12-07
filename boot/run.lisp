@@ -279,6 +279,10 @@
            (or (env "KILN_RUN_CORE")
                (format nil "~d-~d.core" (car (stamp exe)) (cdr (stamp exe)))))))
 
+;; before its first use: modus loads a file form by form, and warns of a call to a
+;; function it has not seen yet
+(defun failed-marker (core) (under core "~a.failed" (pathname-name core)))
+
 (defun make-core (ws name core)
   "Save NAME's core; true if it is there afterwards."
   (ensure-directories-exist core)
@@ -302,8 +306,6 @@
              (with-open-file (s (failed-marker core) :direction :output :if-exists :supersede)
                (format s "~a~%" (native log)))
              nil))))
-
-(defun failed-marker (core) (under core "~a.failed" (pathname-name core)))
 
 (defun failed-since-p (core)
   "True when saving CORE failed and none of the files the running core was made from has

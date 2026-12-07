@@ -158,7 +158,10 @@
   "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>
 <assembly manifestVersion=\"1.0\" xmlns=\"urn:schemas-microsoft-com:asm.v1\">
   <compatibility xmlns=\"urn:schemas-microsoft-com:compatibility.v1\">
-    <application><supportedOS Id=\"{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}\"/></application>
+    <application>
+      <supportedOS Id=\"{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}\"/>
+      <maxversiontested Id=\"10.0.18362.0\"/>
+    </application>
   </compatibility>
   <dependency>
     <dependentAssembly>
@@ -172,7 +175,9 @@
 (defun add-manifest (exe)
   "Windows 10 compatibility, so Windows does not treat EXE as an older app (child windows
    may then be layered: a view can fade), and Common Controls 6, so Windows' own controls
-   and dialogs are drawn in the current style rather than Windows 95's.  bin/kiln uses the
+   and dialogs are drawn in the current style rather than Windows 95's.  maxversiontested
+   (1903, no later than the oldest Windows it runs on) lets it host XAML: vessel's controls
+   are then Windows' current ones (win-ui-xaml.lisp).  bin/kiln uses the
    SDK's mt.exe; this is the call mt.exe makes, UpdateResourceW: RT_MANIFEST (24), resource 1."
   (let ((data (map '(vector (unsigned-byte 8)) #'char-code *compatibility-manifest*))
         (h (w32 :ptr "kernel32.dll!BeginUpdateResourceW" (win exe) 0)))

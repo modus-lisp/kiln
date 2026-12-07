@@ -3605,7 +3605,8 @@ USAGE
 
   cp -f "$tree/modus.exe" "$dest/vessel.exe"
   # Windows 10 compatibility, so Windows does not treat it as an older app (child windows may then be layered: a
-  # view can fade), and Common Controls 6, so Windows' own controls are drawn in the current style.  mt.exe is the Windows SDK's; without it the exe runs as it is.
+  # view can fade), and Common Controls 6, so Windows' own controls are drawn in the current style; maxversiontested (1903, no later than
+  # the Windows it runs on) lets it host XAML, vessel's current controls.  mt.exe is the Windows SDK's; without it the exe runs as it is.
   local mt
   mt=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64/mt.exe 2>/dev/null | sort | tail -1)
   if [[ -n $mt ]]; then
@@ -3613,7 +3614,10 @@ USAGE
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
-    <application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application>
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <maxversiontested Id="10.0.18362.0"/>
+    </application>
   </compatibility>
   <dependency>
     <dependentAssembly>

@@ -263,8 +263,11 @@
   "In a process of its own: load NAME's system and save CORE."
   (register-workspace ws)
   (let* ((system (program-system name))
+         ;; modus's LOAD-SYSTEM names each file it loads only under *LOAD-VERBOSE*, which
+         ;; --script does not promise: those lines are the list of the core's sources
          (text (with-output-to-string (*standard-output*)
-                 (handler-bind ((warning #'muffle-warning)) (asdf:load-system system)))))
+                 (let ((*load-verbose* t))
+                   (handler-bind ((warning #'muffle-warning)) (asdf:load-system system))))))
     (format t "~a~&" text)
     (unless (loaded-files text) (error "~a loaded no files" system))
     (setf *core-of* name

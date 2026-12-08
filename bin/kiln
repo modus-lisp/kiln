@@ -3484,7 +3484,7 @@ EOF
     # the core is RAM the image saved itself into (SAVE-AND-DIE, the last form), read out over
     # QMP; it boots from the ESP as \CORE.BIN
     if ! (cd "$modus" && CORE_FORMS="$out/forms.txt" CORE_LOG="$out/core-serial.log" QEMU_MEM=2048 QEMU_CPU=SandyBridge CORE_BASE=0x38000000 \
-            QEMU_EXTRA="-device e1000,netdev=n0 -netdev user,id=n0" \
+            QEMU_EXTRA="${KILN_QEMU_ACCEL:+$KILN_QEMU_ACCEL }-device e1000,netdev=n0 -netdev user,id=n0" \
             python3 scripts/uefi-core.py "$out/modus.efi" "$out/modus-desk.core" > "$out/core.log" 2>&1); then
       kill "$srv" 2>/dev/null || true
       die "kiln t420: building the core failed (see $out/core.log and $out/core-serial.log)"

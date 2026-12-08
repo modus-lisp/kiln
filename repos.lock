@@ -9,7 +9,7 @@ cabinet         master           cdf844529f0f6127256d20822b6db05ba9ed3541
 cairn           master           b2f7d27f7586be6cd78fb3e55d2abd1dc98d8c4b
 cassette        master           a314924169fe1d200c9409a477ddae53dc8a2fae
 chirp           main             09035dfaa8587718cb7b12cf8357958add296c41
-chord           master           46bf525f3c4c5ad2e1082ce9bb5ab206c8844040
+chord           master           767e8a913b041e3af7d4724792b46bbf3a2a7026
 cl-consensus    master           b077059ae972a92fe3ae51f5fc8fa00816755e52
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
 cl-nostr        master           1d32427184ee1889ad9962125c8ca17c9eb3150e
@@ -49,7 +49,7 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             af952669b15dd4422f77a17bad49eef6c8a93edc
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             43e1e42bd7ba87aa5b2d76393334e64429f394d7
+vessel          main             65bfe8755872c7e0d0b4cd43a6245cafafbcb649
 warp            master           92b31bd75990694aaab82d03ca02b78a3069fb8e
 warren          master           24c2ffc632b531f663cdabefc42b00656b729741
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

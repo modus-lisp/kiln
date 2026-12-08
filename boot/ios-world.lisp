@@ -35,7 +35,9 @@
                 ;; Web: loom, the browser, over weft (the engine) and shuttle (its JavaScript)
                 "loom" "weft" "shuttle" "folio" "zstd-pure"
                 ;; Media's Stations: spool's radio
-                "spool"))
+                "spool"
+                ;; under cl-nostr (operandi) and glass: found on a Mac by its source registry, named for a builder that has none
+                "bobbin" "chord" "stave"))
   (push (concatenate 'string *kiln-root* "/" repo "/") asdf:*central-registry*))
 
 ;; seal/http is loaded here, not at the phone's Terminal: the phone has no source tree to load from.

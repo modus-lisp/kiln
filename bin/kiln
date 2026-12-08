@@ -2029,7 +2029,10 @@ USAGE
 
   if [[ $reuse != 1 || ! -f $out/kiln.core ]]; then
     rm -f "$out/kiln.core"
-    local repos="vessel glass cram warp gesso scribe brotli-pure cassette reed reel cl-transport"
+    # what boot/ios-world.lisp loads (its registry list, and chirp's app); vessel and modus's net/ go apart
+    local repos="glass cram warp gesso scribe brotli-pure cassette reed reel cl-transport natrium seal conch chirp
+                 operandi operandi-gui json-simple cl-sev-snp witness cl-nostr secp256k1-fast comb pigment stencil
+                 webp-pure png-pure quill warren loom weft shuttle folio zstd-pure spool bobbin chord stave"
     local warm="bbb360.webm wpt-test.webm t5-av.webm opus-ogg.ogg"
     if [[ $(uname -s) == Linux && $(uname -m) == aarch64 ]]; then
       note "loading and compiling the world here (a few minutes)"
@@ -2039,20 +2042,25 @@ USAGE
       local rdir=${KILN_ANDROID_BUILDER_DIR:-.kiln-android-builder}
       note "loading and compiling the world on $builder (a few minutes)"
       command -v rsync >/dev/null || die "kiln android: --builder needs rsync"
-      ssh "$builder" "mkdir -p $rdir/root/kiln $rdir/root/cassette/vectors $rdir/ql" ||
+      ssh "$builder" "mkdir -p $rdir/root/kiln $rdir/root/modus $rdir/root/cassette/vectors $rdir/ql" ||
         die "kiln android: cannot reach $builder"
       local r
       for r in $repos; do
+        [[ -d $KILN_ROOT/$r ]] || die "kiln android: the world loads $r, and $KILN_ROOT has no $r"
         rsync -a --delete --exclude=.git --exclude='cassette/vectors/*' "$KILN_ROOT/$r" "$builder:$rdir/root/" ||
           die "kiln android: copying $r to $builder failed"
       done
+      # the vessel this build uses ($VESSEL), and the term codec the world loads from modus (net/term.lisp)
+      rsync -a --delete --exclude=.git "$VESSEL/" "$builder:$rdir/root/vessel/" &&
+        rsync -a --delete "$modus/net" "$builder:$rdir/root/modus/" ||
+        die "kiln android: copying vessel and modus/net to $builder failed"
       for r in $warm; do
         [[ -f $KILN_ROOT/cassette/vectors/$r ]] && rsync -a "$KILN_ROOT/cassette/vectors/$r" "$builder:$rdir/root/cassette/vectors/"
       done
       rsync -a --delete "$ROOT/boot" "$builder:$rdir/root/kiln/" &&
         rsync -a --delete "$ql/" "$builder:$rdir/ql/" &&
         rsync -a "$out/modus.elf" "$builder:$rdir/modus.elf" || die "kiln android: copying to $builder failed"
-      ssh "$builder" "cd $rdir && rm -f kiln.core && KILN_APP=android KILN_ROOT=\$PWD/root KILN_VESSEL=\$PWD/root/vessel/src KILN_QL=\$PWD/ql KILN_CORE=\$PWD/kiln.core ./modus.elf --script root/kiln/boot/ios-world.lisp" \
+      ssh "$builder" "cd $rdir && rm -f kiln.core && KILN_APP=android KILN_ROOT=\$PWD/root KILN_VESSEL=\$PWD/root/vessel/src KILN_MODUS=\$PWD/root/modus KILN_QL=\$PWD/ql KILN_CORE=\$PWD/kiln.core ./modus.elf --script root/kiln/boot/ios-world.lisp" \
         > "$out/world.log" 2>&1
       rsync -a "$builder:$rdir/kiln.core" "$out/kiln.core" 2>/dev/null || true
     elif command -v qemu-aarch64-static >/dev/null || command -v qemu-aarch64 >/dev/null; then

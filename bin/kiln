@@ -3172,8 +3172,8 @@ cmd_t420() {
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
   local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0 wifi_fw=""
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
-  # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp)
-  local -a withs=(conch fs-fat)
+  # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
+  local -a withs=(conch fs-fat warren)
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
@@ -3207,7 +3207,8 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       (vessel src/t420-x64.lisp).  Needs OVMF, sfdisk and mtools to build.
   --with=SYSTEM       a library (and what it depends on) installed after the desk; repeatable.
                       conch, the Terminal's SSH client, always is: (ssh "user@host") there;
-                      so is fs-fat, for the data volume (a FAT filesystem on the disk's LUN 1).
+                      so are fs-fat, for the data volume (a FAT filesystem on the disk's LUN 1),
+                      and warren, the Files window over it.
   --wifi-firmware=FILE  the Intel 6205's firmware (iwlwifi-6000g2a-6.ucode from linux-firmware,
                       not shipped here), written raw just past the log region; the core is
                       told where, for vessel src/t420-wifi.lisp's (T4I-UP)
@@ -3241,7 +3242,7 @@ USAGE
   [[ ${#miss[@]} -eq 0 ]] || die "kiln t420: missing ${miss[*]}.
   Debian/Ubuntu:  sudo apt install sbcl git python3 qemu-system-x86 binutils gcc"
   if [[ $workspace == 0 ]]; then
-    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel natrium seal conch fs-fat cl-transport modus --) || exit 1
+    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel natrium seal conch fs-fat cl-transport warren gesso pigment stencil webp-pure modus --) || exit 1
     note "t420: sources at repos.lock's pins in $KILN_ROOT"
   fi
   local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel} r
@@ -3310,6 +3311,8 @@ EOF
   cp "$vessel/src/t420-video-mpeg2.lisp" "$sys/src/t420-video-mpeg2.lisp"
   cp "$vessel/src/t420-video-vc1.lisp" "$sys/src/t420-video-vc1.lisp"
   cp "$vessel/src/t420-settings.lisp" "$sys/src/t420-settings.lisp"
+  # Files: warren over the data volume (warren from --with, installed after)
+  cp "$vessel/src/t420-files.lisp" "$sys/src/t420-files.lisp"
   cp "$vessel/src/app.lisp" "$sys/src/app.lisp"
   cp "$vessel/src/t420-desk.lisp" "$sys/src/t420-desk.lisp"
   # --x64: the UEFI platform layer, LAST (it replaces i386 calls of t420.lisp and t420-desk.lisp)
@@ -3353,7 +3356,7 @@ EOF
      (:file "quill-package") (:file "quill-port") (:file "quill-keys") (:file "quill-buffer")
      (:file "quill-history") (:file "quill-render") (:file "quill-editor")
      (:file "glass-term") (:file "zero-term")
-     (:file "t420-settings") (:file "t420-desk")))))
+     (:file "t420-settings") (:file "t420-files") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   (cd "$out" && tar cf t420-desk.tar t420-desk)

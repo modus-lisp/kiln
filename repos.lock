@@ -8,6 +8,7 @@ brotli-pure     master           b9d90dce23b345e3155fecdc3fd2d688c1e891f1
 cabinet         master           cdf844529f0f6127256d20822b6db05ba9ed3541
 cairn           master           b2f7d27f7586be6cd78fb3e55d2abd1dc98d8c4b
 cassette        master           a314924169fe1d200c9409a477ddae53dc8a2fae
+chirp           main             09035dfaa8587718cb7b12cf8357958add296c41
 chord           master           46bf525f3c4c5ad2e1082ce9bb5ab206c8844040
 cl-consensus    master           b077059ae972a92fe3ae51f5fc8fa00816755e52
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66

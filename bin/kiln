@@ -3129,8 +3129,18 @@ with open(img, 'r+b') as f:
 EOF
 }
 
-# The 6205's firmware FILE written raw at sector LBA of IMG (past the log region, extending the
-# disk); nothing when FILE is empty.  The core was told LBA and the length (*T4I-FW-LBA*).
+# The 6205's firmware FILE written raw at sector LBA of IMG, past the log region; nothing when FILE
+# is empty.  The core was told LBA and the length (*T4I-FW-LBA*).  The disk must already reach past
+# it (t420_disk_sectors): on a GPT disk the backup header and table are the last 33 sectors, and
+# firmware written over them was put back over the firmware by the T420's UEFI, which restores a
+# broken backup GPT at boot -- 33 sectors of the INIT code zeroed, and the card never started.
+t420_disk_sectors() {
+  local log_lba=$1 fw=$2
+  if [[ -z $fw ]]; then echo $((log_lba + 4096)); return; fi
+  # the firmware, then 2048 sectors (backup GPT included), rounded to 1 MB
+  echo $(( (log_lba + 4096 + ($(stat -c %s "$fw") + 511) / 512 + 2048 + 2047) / 2048 * 2048 ))
+}
+
 t420_wifi_firmware() {
   local img=$1 fw=$2 lba=$3
   [[ -n $fw ]] || return 0
@@ -3470,7 +3480,7 @@ EOF
     # THE DISK: GPT, the EFI System Partition (120 MB) with BOOTX64.EFI and CORE.BIN, then the
     # log region (4096 sectors at --log-lba), which must start past the partition
     (( log_lba > 247808 )) || die "kiln t420: --log-lba=$log_lba is inside the EFI System Partition (it ends at sector 247808)"
-    (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" $((log_lba + 4096)) > "$out/disk.log" 2>&1) \
+    (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" "$(t420_disk_sectors $log_lba "$wifi_fw")" > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed (see $out/disk.log)"
     t420_seed "$out_img" $((log_lba + 4032))
     t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
@@ -3494,7 +3504,7 @@ EOF
   # hold them, after MODUS.BIN, which must end first.
   local bin_sec=$(( ($(stat -c %s "$out/modus-desk.bin") + 511) / 512 + 15 ))
   (( bin_sec < log_lba )) || die "kiln t420: MODUS.BIN reaches sector $bin_sec, over the log at $log_lba (--log-lba)"
-  (cd "$modus" && sh scripts/pcboot.sh "$out_img" "$out/modus-desk.bin" --sectors $((log_lba + 4096)) > "$out/disk.log" 2>&1) \
+  (cd "$modus" && sh scripts/pcboot.sh "$out_img" "$out/modus-desk.bin" --sectors "$(t420_disk_sectors $log_lba "$wifi_fw")" > "$out/disk.log" 2>&1) \
     || die "kiln t420: writing the disk failed (see $out/disk.log)"
   t420_seed "$out_img" $((log_lba + 4032))
   t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))

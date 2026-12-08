@@ -3158,6 +3158,37 @@ t420_wifi_firmware() {
   truncate -s %512 "$img"
 }
 
+# t420_pieces OUT NAME TAR -- TAR as 16 KB pieces OUT/NAME/p0000.. and their list OUT/NAME.lisp
+# ((file length fnv1a) ...), the form the guest's install reads them in
+t420_pieces() {
+  python3 - "$@" <<'EOF'
+import os, sys
+out, name, src = sys.argv[1:]
+d = os.path.join(out, name); os.makedirs(d, exist_ok=True)
+data = open(src, "rb").read(); entries = []
+for i in range(0, len(data), 16384):
+    chunk = data[i:i+16384]; h = 2166136261
+    for b in chunk: h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    fn = "p%04d" % (i // 16384)
+    open(os.path.join(d, fn), "wb").write(chunk)
+    entries.append('("%s/%s" %d %d)' % (name, fn, len(chunk), h))
+open(os.path.join(out, name + ".lisp"), "w").write("(" + " ".join(entries) + ")")
+EOF
+}
+
+# t420_list_forms VAR LIST.lisp -- forms that set VAR to the piece list LIST.lisp holds (as
+# t420_pieces writes it), a few KB per form
+t420_list_forms() {
+  python3 - "$@" <<'EOF'
+import re, sys
+var, path = sys.argv[1:]
+es = re.findall(r'\("[^"]*" \d+ \d+\)', open(path).read())
+print("(progn (defvar %s nil) (setq %s nil) :list)" % (var, var))
+for i in range(0, len(es), 150):
+    print("(progn (setq %s (nconc %s (list %s))) %d)" % (var, var, " ".join("(quote " + e + ")" for e in es[i:i+150]), i + len(es[i:i+150])))
+EOF
+}
+
 cmd_t420() {
   # THE DESK ON A PC, bare-metal modus on 32-bit x86: the ThinkPad T420 first.  One disk image
   # (a USB stick or an SD card behind a USB reader; any BIOS, or a UEFI machine's CSM, boots
@@ -3242,7 +3273,9 @@ USAGE
   [[ ${#miss[@]} -eq 0 ]] || die "kiln t420: missing ${miss[*]}.
   Debian/Ubuntu:  sudo apt install sbcl git python3 qemu-system-x86 binutils gcc"
   if [[ $workspace == 0 ]]; then
-    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel natrium seal conch fs-fat cl-transport warren gesso pigment stencil webp-pure modus --) || exit 1
+    local -a wrepos=(); local x
+    for x in "${withs[@]}"; do [[ -n $(pin_of "${x%%/*}") ]] && wrepos+=("${x%%/*}"); done
+    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel natrium seal conch fs-fat cl-transport warren gesso pigment stencil webp-pure modus -- "${wrepos[@]}") || exit 1
     note "t420: sources at repos.lock's pins in $KILN_ROOT"
   fi
   local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel} r
@@ -3274,6 +3307,8 @@ USAGE
 EOF
   for f in packages wordlist record framebuffer text desk; do
     cp "$KILN_ROOT/glass/src/$f.lisp" "$sys/src/glass-$f.lisp"; done
+  # the desk's standard apps (glass/desk-apps): Paint, and the Clock and Notes the desk has its own of
+  cp "$KILN_ROOT/glass/src/desk-apps.lisp" "$sys/src/glass-desk-apps.lisp"
   # THE WINDOW MANAGER: glass/wm-core (glass.wm without its server) -- vessel's app.lisp makes
   # the desk with it wherever the image has it, as the phone's and the Mac's do
   for f in package chrome wm rack; do
@@ -3338,7 +3373,7 @@ EOF
                    (:file "otl") (:file "hint") (:file "metrics") (:file "match") (:file "color")
                    (:file "threads")))
      (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer")
-     (:file "glass-text") (:file "glass-desk")
+     (:file "glass-text") (:file "glass-desk") (:file "glass-desk-apps")
      (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack")
      (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-data") (:file "t420-usb-audio") (:file "t420-wifi")
      (:file "t420-entropy") (:file "zero-ssh") (:file "app") (:file "t420-gpu")
@@ -3394,21 +3429,20 @@ EOF
     case $x in bordeaux-threads|scribe|glass|glass/*|cram|brotli-pure) continue ;; esac
     [[ -f $wdir/$x.tar ]] || die "kiln t420: no tarball for $x in $wdir"
     wsys+=("$x")
-    python3 - "$out" "w$wi" "$wdir/$x.tar" <<'EOF'
-import os, sys
-out, name, src = sys.argv[1:]
-d = os.path.join(out, name); os.makedirs(d, exist_ok=True)
-data = open(src, "rb").read(); entries = []
-for i in range(0, len(data), 16384):
-    chunk = data[i:i+16384]; h = 2166136261
-    for b in chunk: h = ((h ^ b) * 16777619) & 0xFFFFFFFF
-    fn = "p%04d" % (i // 16384)
-    open(os.path.join(d, fn), "wb").write(chunk)
-    entries.append('("%s/%s" %d %d)' % (name, fn, len(chunk), h))
-open(os.path.join(out, name + ".lisp"), "w").write("(" + " ".join(entries) + ")")
-EOF
+    t420_pieces "$out" "w$wi" "$wdir/$x.tar"
     wi=$((wi + 1))
   done
+  # THE APPS OVER THOSE LIBRARIES, after them (they name the libraries' symbols): Web over loom
+  # (desk-browser.lisp, loom on a machine with no threads) when loom/glass is among them
+  if [[ " ${wsys[*]} " == *" loom/glass "* ]]; then
+    local ta="$wdir/t420-apps"; mkdir -p "$ta"
+    cp "$vessel/src/desk-browser.lisp" "$ta/"
+    printf '%s\n' '(asdf:defsystem :t420-apps :serial t :components ((:file "desk-browser")))' > "$ta/t420-apps.asd"
+    (cd "$wdir" && tar cf t420-apps.tar t420-apps)
+    wsys+=(t420-apps)
+    t420_pieces "$out" "w$wi" "$wdir/t420-apps.tar"
+    wi=$((wi + 1))
+  fi
   note "t420: with ${wsys[*]}"
 
   # THE IMAGE: modus's bare i386 CL image, the network built in and not started (the install
@@ -3441,7 +3475,10 @@ EOF
     echo '(modus-int::install-tarball-from-bytes *kz-tar*)'
     wi=0
     for x in "${wsys[@]}"; do
-      echo "(progn (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/w$wi.lisp")))) (unless *kz-tar* (error \"t420: $x did not arrive\")) (modus-int::install-tarball-from-bytes *kz-tar* \"$x\") (setq *kz-tar* nil) :w$wi)"
+      # the piece list in forms of <=150 entries: the REPL reads a line of 8 KB but not one of
+      # 25 KB (weft's 13 MB tarball), and an unread form is a library silently not installed
+      t420_list_forms '*kz-list*' "$out/w$wi.lisp"
+      echo "(progn (setq *kz-tar* (kz-fetch \"$base\" *kz-list*)) (setq *kz-list* nil) (unless *kz-tar* (error \"t420: $x did not arrive\")) (modus-int::install-tarball-from-bytes *kz-tar* \"$x\") (setq *kz-tar* nil) :w$wi)"
       wi=$((wi + 1))
     done
     echo "(progn (setq *kz-tar* nil) (let ((reg (kz-fetch \"$base\" (quote $(cat "$out/regular.lisp")))) (bold (kz-fetch \"$base\" (quote $(cat "$out/bold.lisp"))))) (unless (and reg bold) (error \"t420: the fonts did not arrive\")) (setf glass::*font-regular* (scribe:open-font reg) glass::*font-bold* (scribe:open-font bold))) :fonts)"

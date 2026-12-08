@@ -3492,11 +3492,11 @@ EOF
     kill "$srv" 2>/dev/null || true      # (it may have exited: a port already in use)
     grep -aq ':DESK' "$out/core-serial.log" \
       || die "kiln t420: the install did not reach the desk (see $out/core-serial.log); no disk written"
-    # THE DISK: GPT, the EFI System Partition (120 MB) with BOOTX64.EFI and CORE.BIN, then the
-    # log region (4096 sectors at --log-lba), which must start past the partition
-    (( log_lba > 247808 )) || die "kiln t420: --log-lba=$log_lba is inside the EFI System Partition (it ends at sector 247808)"
-    (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" "$(t420_disk_sectors $log_lba "$wifi_fw")" > "$out/disk.log" 2>&1) \
-      || die "kiln t420: writing the disk failed (see $out/disk.log)"
+    # THE DISK: GPT, the EFI System Partition (120 MB, more for a big core) with BOOTX64.EFI and
+    # CORE.BIN, then the log region (4096 sectors at --log-lba), which must start past the
+    # partition: uefi-disk.sh says so when it would not
+    (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" "$(t420_disk_sectors $log_lba "$wifi_fw")" "$log_lba" > "$out/disk.log" 2>&1) \
+      || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
     t420_seed "$out_img" $((log_lba + 4032))
     t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
     [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*}

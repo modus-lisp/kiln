@@ -3309,6 +3309,8 @@ EOF
     cp "$KILN_ROOT/glass/src/$f.lisp" "$sys/src/glass-$f.lisp"; done
   # the desk's standard apps (glass/desk-apps): Paint, and the Clock and Notes the desk has its own of
   cp "$KILN_ROOT/glass/src/desk-apps.lisp" "$sys/src/glass-desk-apps.lisp"
+  # and glass's Station Clock (its sweep shows any hitch in the desk's loop)
+  cp "$KILN_ROOT/glass/src/station-clock.lisp" "$sys/src/glass-station-clock.lisp"
   # THE WINDOW MANAGER: glass/wm-core (glass.wm without its server) -- vessel's app.lisp makes
   # the desk with it wherever the image has it, as the phone's and the Mac's do
   for f in package chrome wm rack; do
@@ -3373,7 +3375,7 @@ EOF
                    (:file "otl") (:file "hint") (:file "metrics") (:file "match") (:file "color")
                    (:file "threads")))
      (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer")
-     (:file "glass-text") (:file "glass-desk") (:file "glass-desk-apps")
+     (:file "glass-text") (:file "glass-desk") (:file "glass-desk-apps") (:file "glass-station-clock")
      (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack")
      (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-data") (:file "t420-usb-audio") (:file "t420-wifi")
      (:file "t420-entropy") (:file "zero-ssh") (:file "app") (:file "t420-gpu")

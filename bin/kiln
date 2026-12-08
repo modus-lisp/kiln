@@ -3171,8 +3171,9 @@ cmd_t420() {
   # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
   local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0 wifi_fw=""
-  # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal)
-  local -a withs=(conch)
+  # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
+  # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp)
+  local -a withs=(conch fs-fat)
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
@@ -3205,7 +3206,8 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       No BIOS on the machine, so the desk drives its boot disk itself
                       (vessel src/t420-x64.lisp).  Needs OVMF, sfdisk and mtools to build.
   --with=SYSTEM       a library (and what it depends on) installed after the desk; repeatable.
-                      conch, the Terminal's SSH client, always is: (ssh "user@host") there.
+                      conch, the Terminal's SSH client, always is: (ssh "user@host") there;
+                      so is fs-fat, for the data volume (a FAT filesystem on the disk's LUN 1).
   --wifi-firmware=FILE  the Intel 6205's firmware (iwlwifi-6000g2a-6.ucode from linux-firmware,
                       not shipped here), written raw just past the log region; the core is
                       told where, for vessel src/t420-wifi.lisp's (T4I-UP)
@@ -3239,7 +3241,7 @@ USAGE
   [[ ${#miss[@]} -eq 0 ]] || die "kiln t420: missing ${miss[*]}.
   Debian/Ubuntu:  sudo apt install sbcl git python3 qemu-system-x86 binutils gcc"
   if [[ $workspace == 0 ]]; then
-    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel natrium seal conch modus --) || exit 1
+    KILN_ROOT=$(zero_sources vessel brotli-pure cram scribe glass quill reel natrium seal conch fs-fat modus --) || exit 1
     note "t420: sources at repos.lock's pins in $KILN_ROOT"
   fi
   local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel} r
@@ -3285,6 +3287,8 @@ EOF
   cp "$vessel/src/t420.lisp" "$sys/src/t420.lisp"
   cp "$vessel/src/t420-usb.lisp" "$sys/src/t420-usb.lisp"
   cp "$vessel/src/t420-usb-disk.lisp" "$sys/src/t420-usb-disk.lisp"
+  # the data volume on the boot disk's second unit, through fs-fat (from --with, installed after)
+  cp "$vessel/src/t420-data.lisp" "$sys/src/t420-data.lisp"
   cp "$vessel/src/t420-usb-audio.lisp" "$sys/src/t420-usb-audio.lisp"
   cp "$vessel/src/t420-wifi.lisp" "$sys/src/t420-wifi.lisp"
   # randomness with no RDRAND (a Sandy Bridge has none): the disk's seed and timing jitter, as
@@ -3333,7 +3337,7 @@ EOF
      (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer")
      (:file "glass-text") (:file "glass-desk")
      (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack")
-     (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-usb-audio") (:file "t420-wifi")
+     (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-data") (:file "t420-usb-audio") (:file "t420-wifi")
      (:file "t420-entropy") (:file "zero-ssh") (:file "app") (:file "t420-gpu")
      (:file "reel-packages")
      (:file "reel-h264-bits") (:file "reel-h264-tables") (:file "reel-h264-scaling-tables")

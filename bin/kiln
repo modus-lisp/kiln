@@ -3807,7 +3807,7 @@ cmd_mac() {
       manifest=$( # shellcheck disable=SC1090
                   source "$KILN_ROOT/$app_name/kiln-app.sh"
                   printf '%s\n' "${app_world:-}" "${app_name:-}" "${bundle_id:-}" "${mac_entry:-${entry:-}}" "${icon:-}" )
-      { read -r world; read -r m_name; read -r m_bundle; read -r m_entry; read -r m_icon; } <<< "$manifest"
+      { read -r world; read -r m_name; read -r m_bundle; read -r m_entry; read -r m_icon || true; } <<< "$manifest"   # no icon: $() ate its empty line
       name=${name:-$m_name} bundle_id=${bundle_id:-$m_bundle} entry=${entry:-$m_entry}
       if [[ -z $icon && -n $m_icon ]]; then
         [[ -f $m_icon ]] || die "kiln mac: $app_name/kiln-app.sh names an icon that is not there ($m_icon)"

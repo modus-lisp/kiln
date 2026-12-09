@@ -3322,6 +3322,9 @@ EOF
     cp "$KILN_ROOT/quill/src/$f.lisp" "$sys/src/quill-$f.lisp"; done
   cp "$KILN_ROOT/glass/src/term.lisp" "$sys/src/glass-term.lisp"
   cp "$vessel/src/zero-term.lisp" "$sys/src/zero-term.lisp"
+  # a remote viewer: the Zero's RFB server, here in the desk's own process -- its screen is the
+  # desk's framebuffer (t420-desk.lisp T4-RFB-SCREEN) and the desk's frame loop ticks it
+  cp "$vessel/src/zero-rfbs.lisp" "$sys/src/zero-rfbs.lisp"
   cp "$vessel/src/t420.lisp" "$sys/src/t420.lisp"
   cp "$vessel/src/t420-usb.lisp" "$sys/src/t420-usb.lisp"
   cp "$vessel/src/t420-usb-disk.lisp" "$sys/src/t420-usb-disk.lisp"
@@ -3392,7 +3395,7 @@ EOF
      (:file "t420-video") (:file "t420-video-mpeg2") (:file "t420-video-vc1")
      (:file "quill-package") (:file "quill-port") (:file "quill-keys") (:file "quill-buffer")
      (:file "quill-history") (:file "quill-render") (:file "quill-editor")
-     (:file "glass-term") (:file "zero-term")
+     (:file "glass-term") (:file "zero-term") (:file "zero-rfbs")
      (:file "t420-settings") (:file "t420-files") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"

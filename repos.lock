@@ -18,14 +18,14 @@ cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0
 cl-transport    master           19394b9ca11c128812ab45631c9e82eec31117b9
 comb            main             4e4617b9e58c470c97972dcb807f5f05ace5a3ee
 conch           master           f3f96fed4d71f15312e5e382737e01f3cc88d02e
-cram            master           fc76f58ce6cbcf17a9738af84ed2192c32ac68ee
+cram            master           b5715949a63c2f630a64212450c455a71b4b7fd8
 dist            main             85a6412964cf86669ff93ec5cb366110546bb2b1
 folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-fat          main             e934e81a0d707790409d3e81be238e4f13402feb
 gesso           master           a8d3c1fb0148f51ca2c2885463aca35556ad8d7d
 glass           master           d630f1ee007323a366ab205f5185351b8640917b
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
-glass-webrtc    master           48483596fef8bdbf6d6c7c3185e2a60b8b66a1a7
+glass-webrtc    master           2e5cbd98c298feb16294398d2f56374b8e561b7c
 illatio         main             ac0a9f99c68459506b8749f87325e2594a816611
 json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           a8a42e7f9b62716c55215f8330565dac3b0710ae
@@ -49,7 +49,7 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             e99861986358f7203bde65d2367983299d0b33dc
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             8a39e2b13700f8ef1d1dd839f71f8087e7adb711
+vessel          main             0470d7801242a87afffed9a6687846b8a01ebbad
 warp            master           92b31bd75990694aaab82d03ca02b78a3069fb8e
 warren          master           24c2ffc632b531f663cdabefc42b00656b729741
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

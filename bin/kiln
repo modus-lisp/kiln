@@ -3189,6 +3189,51 @@ for i in range(0, len(es), 150):
 EOF
 }
 
+# kiln t420 --peas: the desk's pod.  OUT the build directory, SYS the staged desk system, WDIR
+# the --with tarballs and packages.json, MODUS / VESSEL the checkouts.  Splits the desk into one
+# system per library (boot/t420-pod-members.py), adds the --with libraries
+# (boot/t420-pod-plan.py), and has a hosted i386 modus CLI of MODUS write a pea of each and the
+# pod (boot/t420-pea-write.lisp), reusing the peas in $KILN_STATE/peas that still hold.  Leaves
+# OUT/pod.lisp and OUT/peasrc.lisp, the piece lists of the pod and of lib/pea.lisp.
+t420_pod() {
+  local out=$1 sys=$2 wdir=$3 modus=$4 vessel=$5 pd=$1/podwork rev writer
+  rm -rf "$pd"; mkdir -p "$pd"
+  python3 "$ROOT/boot/t420-pod-members.py" "$sys" "$pd/members" > "$pd/order.txt" || die "kiln t420: cannot split the desk into its pod's members"
+  python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" bordeaux-threads scribe glass cram brotli-pure \
+    < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln t420: cannot plan the pod"
+  # THE WRITER: a hosted i386 CLI of the image's own modus -- its compiler is the one every
+  # layer is built against (another's layers the image declines: slower, never wrong)
+  writer=${KILN_PEA_WRITER:-}
+  if [[ -z $writer ]]; then
+    rev=$(git -C "$modus" rev-parse HEAD 2>/dev/null) || die "kiln t420: $modus is not a git checkout"
+    [[ -z $(git -C "$modus" status --porcelain --untracked-files=no 2>/dev/null) ]] || rev="$rev-dirty-$(git -C "$modus" diff HEAD | sha256sum | cut -c1-12)"
+    writer=$KILN_STATE/pea-writer/$rev/i386
+    if [[ ! -x $writer ]]; then
+      note "t420: building the pea writer, a hosted i386 CLI of $modus (once per modus commit)"
+      mkdir -p "${writer%/*}"
+      (cd "$modus" && MODUS_VESSEL="$vessel" MODUS_CLI_OUT="$writer.tmp" \
+         sbcl --dynamic-space-size 12288 --script mvm/build-i386-cli.lisp > "${writer%/*}/build.log" 2>&1 && [[ -x $writer.tmp ]]) \
+        || die "kiln t420: the pea writer build failed (see ${writer%/*}/build.log)"
+      mv "$writer.tmp" "$writer"
+    fi
+  fi
+  mkdir -p "$KILN_STATE/peas"
+  cat > "$pd/run.lisp" <<EOF
+(load "$modus/lib/pea.lisp")
+(require "asdf")
+(defvar *plan* (with-open-file (s "$pd/plan.lisp") (read s)))
+(defvar *cache* "$KILN_STATE/peas/")
+(defvar *pod* "$out/t420-desk.pod")
+(load "$ROOT/boot/t420-pea-write.lisp")
+EOF
+  note "t420: writing the desk's pod ($(grep -c '^ ("' "$pd/plan.lisp") peas; those in $KILN_STATE/peas that hold are reused)"
+  MODUS_FASL_DIR="$pd/fasl" MODUS_PEA_DIR="$pd/unpack" "$writer" --non-interactive --load "$pd/run.lisp" > "$pd/write.log" 2>&1 \
+    && [[ -s $out/t420-desk.pod ]] || die "kiln t420: writing the pod failed (see $pd/write.log)"
+  note "t420: $(grep -a '^POD' "$pd/write.log" | sed "s|$out/||")"
+  t420_pieces "$out" pod "$out/t420-desk.pod"
+  t420_pieces "$out" peasrc "$modus/lib/pea.lisp"
+}
+
 cmd_t420() {
   # THE DESK ON A PC, bare-metal modus on 32-bit x86: the ThinkPad T420 first.  One disk image
   # (a USB stick or an SD card behind a USB reader; any BIOS, or a UEFI machine's CSM, boots
@@ -3201,7 +3246,7 @@ cmd_t420() {
   # 16 KB pieces each checked against an FNV-1a manifest), set the core's restart hook to the
   # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
-  local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0 wifi_fw=""
+  local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0 wifi_fw="" peas=0
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
   # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
   local -a withs=(conch fs-fat warren)
@@ -3215,12 +3260,13 @@ cmd_t420() {
       --keep) keep=1 ;;
       --log-lba) log_lba=${val:?--log-lba=SECTOR} ;;
       --x64) x64=1 ;;
+      --peas) peas=1 ;;
       --wifi-firmware) wifi_fw=${val:?--wifi-firmware=FILE} ;;
       --with) withs+=("${val:?--with=SYSTEM}") ;;
       -h|--help)
         cat >&2 <<'USAGE'
 kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64] [--with=SYSTEM]
-          [--wifi-firmware=FILE]
+          [--wifi-firmware=FILE] [--peas]
   — the desk on a PC with a BIOS (or a UEFI machine's CSM), 32-bit bare-metal modus:
     write OUT.img to a USB stick or SD card and boot it.  Built and tested on a ThinkPad T420.
 
@@ -3243,6 +3289,14 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
   --wifi-firmware=FILE  the Intel 6205's firmware (iwlwifi-6000g2a-6.ucode from linux-firmware,
                       not shipped here), written raw just past the log region; the core is
                       told where, for vessel src/t420-wifi.lisp's (T4I-UP)
+  --peas              install the desk and its libraries as a pod of peas (modus lib/pea.lisp):
+                      one pea per library, each with the bytecode a hosted i386 modus CLI
+                      of the same modus compiled it to, which the image replays instead of
+                      compiling the source -- the install under QEMU ~4x faster.  The peas
+                      are kept in $KILN_STATE/peas: a library whose source and dependencies
+                      have not changed is not compiled again.  The CLI is built once per
+                      modus commit into $KILN_STATE/pea-writer (or KILN_PEA_WRITER names one).
+                      i386 only.
 
   KILN_MODUS / KILN_VESSEL name a modus / vessel checkout to build from instead.
   Takes ~10 minutes: the image build (~4), the install under QEMU (~5), the disk.
@@ -3261,6 +3315,7 @@ USAGE
   done
   [[ -n $out_img ]] || die "kiln t420: --sd-image=OUT.img is required (try --help)"
   [[ -z $wifi_fw || -f $wifi_fw ]] || die "kiln t420: no WiFi firmware file $wifi_fw"
+  [[ $peas == 1 && $x64 == 1 ]] && die "kiln t420: --peas is i386 only (the peas' bytecode is the 32-bit kind)"
   out_img=$(realpath -m "$out_img")
   local -a miss=(); local c
   have_sbcl || miss+=("sbcl")
@@ -3421,7 +3476,7 @@ EOF
   # THE LIBRARIES (--with, conch always): their closure, dependencies first, one tarball each
   # (kiln zero's resolver), installed after the desk -- t420-entropy.lisp must be there before
   # natrium loads.  Each goes to the guest as "w<i>" pieces, as the desk does.
-  local wdir=$out/with lock wsys=() wi=0 x
+  local wdir=$out/with lock wsys=() wtars=() wi=0 x
   mkdir -p "$wdir"; lock=$(mktemp)
   python3 "$ROOT/boot/image-deps.py" --out "$wdir" --root "$KILN_ROOT" --lock "$lock" \
     --archives "$modus/test/ladder/tars" $(for a in "$HOME"/quicklisp/dists/*/archives; do [[ -d $a ]] && printf -- '--archives %s ' "$a"; done) \
@@ -3434,6 +3489,8 @@ EOF
     case $x in bordeaux-threads|scribe|glass|glass/*|cram|brotli-pure) continue ;; esac
     [[ -f $wdir/$x.tar ]] || die "kiln t420: no tarball for $x in $wdir"
     wsys+=("$x")
+    [[ $peas == 1 ]] && continue      # in the pod instead
+    wtars+=("$x")
     t420_pieces "$out" "w$wi" "$wdir/$x.tar"
     wi=$((wi + 1))
   done
@@ -3444,11 +3501,12 @@ EOF
     cp "$vessel/src/desk-browser.lisp" "$ta/"
     printf '%s\n' '(asdf:defsystem :t420-apps :serial t :components ((:file "desk-browser")))' > "$ta/t420-apps.asd"
     (cd "$wdir" && tar cf t420-apps.tar t420-apps)
-    wsys+=(t420-apps)
+    wsys+=(t420-apps); wtars+=(t420-apps)
     t420_pieces "$out" "w$wi" "$wdir/t420-apps.tar"
     wi=$((wi + 1))
   fi
   note "t420: with ${wsys[*]}"
+  [[ $peas == 1 ]] && t420_pod "$out" "$sys" "$wdir" "$modus" "$vessel"
 
   # THE IMAGE: modus's bare i386 CL image, the network built in and not started (the install
   # runs it), the native tier (it stays off while the core is built: SAVELATER)
@@ -3475,13 +3533,28 @@ EOF
   # THE CORE: the image installs the desk from here, then saves itself
   local base="http://10.0.2.2:$port/"
   { echo '(run-net-pipeline)'
+    # FNV-1a in two 16-bit halves: i386's fixnums are 30 bits, so h * 16777619 was a bignum at
+    # every byte -- 0.2 s a 16 KB piece under QEMU, 50x this.  (h*p mod 2^32, p = 2^24 + 403.)
     echo '(defun kz-fnv (arr n) (let ((hi 33052) (lo 40389) (i 0)) (loop (when (>= i n) (return (+ (* hi 65536) lo))) (let* ((l (logxor lo (aref arr i))) (m (* l 403))) (setq hi (logand (+ (ash m -16) (* hi 403) (ash (logand l 255) 8)) 65535) lo (logand m 65535))) (setq i (+ i 1)))))'
     echo '(defun kz-piece (url n hash) (let ((tries 0)) (loop (when (> tries 30) (return nil)) (let ((tb (modus-int::net-fetch-bytes url))) (when (and tb (= (cdr tb) n) (= (kz-fnv (car tb) n) hash)) (return (car tb)))) (setq tries (+ tries 1)))))'
     echo '(defun kz-fetch (base m) (let* ((total (let ((s 0)) (dolist (e m s) (setq s (+ s (cadr e)))))) (v (make-array total :element-type (quote (unsigned-byte 8)))) (off 0)) (dolist (e m v) (let ((p (kz-piece (concatenate (quote string) base (car e)) (cadr e) (caddr e)))) (when (null p) (return nil)) (replace v p :start1 off) (setq off (+ off (cadr e)))))))'
+    if [[ $peas == 1 ]]; then echo '(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) :tar)'; else
     echo "(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/tar.lisp")))) (if *kz-tar* (length *kz-tar*) (error \"t420: the desk system did not arrive\")))"
+    fi
+    if [[ $peas == 1 ]]; then
+      # THE POD: lib/pea.lisp into the image, then every member, dependencies first: each
+      # replays the bytecode its pea carries (and reads its source where a layer is declined)
+      echo "(progn (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/peasrc.lisp")))) (unless *kz-tar* (error \"t420: lib/pea.lisp did not arrive\")) (modus-int::%it-eval-source (map (quote string) (function code-char) *kz-tar*) \"pea.lisp\") (setq *kz-tar* nil) :pea)"
+      t420_list_forms '*kz-list*' "$out/pod.lisp"
+      echo "(progn (setq *kz-tar* (kz-fetch \"$base\" *kz-list*)) (setq *kz-list* nil) (unless *kz-tar* (error \"t420: the pod did not arrive\")) :pod-fetched)"
+      # VOUCHED FOR: the pod's SHA-256, from here -- the image replays its members' compiled
+      # layers unsigned because this machine, which built them, says these are the bytes
+      echo "(let ((t0 (get-internal-real-time)) (r (pod-install-in-memory *kz-tar* :sha256 \"$(sha256sum "$out/t420-desk.pod" | cut -c1-64)\"))) (setq *kz-tar* nil) (list :pod (mapcar (lambda (m) (list (getf m :name) (getf m :layer-files))) r) :ms (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second)))"
+    else
     echo '(modus-int::install-tarball-from-bytes *kz-tar*)'
+    fi
     wi=0
-    for x in "${wsys[@]}"; do
+    for x in "${wtars[@]}"; do
       # the piece list in forms of <=150 entries: the REPL reads a line of 8 KB but not one of
       # 25 KB (weft's 13 MB tarball), and an unread form is a library silently not installed
       t420_list_forms '*kz-list*' "$out/w$wi.lisp"
@@ -3543,7 +3616,7 @@ EOF
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
     t420_seed "$out_img" $((log_lba + 4032))
     t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
-    [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*}
+    [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
     return 0
   fi
@@ -3567,7 +3640,7 @@ EOF
     || die "kiln t420: writing the disk failed (see $out/disk.log)"
   t420_seed "$out_img" $((log_lba + 4032))
   t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
-  [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*}
+  [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod}
   note "t420: $out_img ($(du -h "$out_img" | cut -f1)) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
 }
 

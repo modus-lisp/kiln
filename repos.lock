@@ -3,7 +3,7 @@
 # Regenerate with:  bin/kiln lock
 # Format: <repo>  <branch>  <commit>
 
-bobbin          main             bd70224d68fa7507abc614c3a80bd6c7e5dc7c4b
+bobbin          main             04b3ee51387899b39e99e82c377ce42419143074
 brotli-pure     master           b9d90dce23b345e3155fecdc3fd2d688c1e891f1
 cabinet         master           cdf844529f0f6127256d20822b6db05ba9ed3541
 cairn           master           b2f7d27f7586be6cd78fb3e55d2abd1dc98d8c4b

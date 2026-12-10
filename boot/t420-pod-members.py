@@ -2,8 +2,10 @@
 src/) into one ASDF system per library -- the members of the desk's pod (kiln t420 --peas).
 
 Each member is a directory OUT/NAME with NAME.asd (its :depends-on) and its files under src/,
-in the desk's load order.  Every desk file must belong to exactly one member: a file this table
-does not place stops the build, so a new desk file is placed here, not silently dropped.
+in the desk's load order.  Every desk file must belong to exactly one member.  A file this table
+does not name goes to the last member, t420-desk, when it loads after every other member's files
+(zero-rfbs did: t420-desk installs last, in the desk's order, so nothing changes for it); one
+anywhere else stops the build, to be placed here, not silently dropped.
 The order in the desk's .asd is kept within each member (vessel's files override one another:
 t420-gpu after app), and between members the pod installs dependencies first.
 Prints the members in install order: NAME DEP,DEP,..."""
@@ -37,6 +39,13 @@ MEMBERS = [  # name, dependencies, which desk files
     ('t420-desk', ['vessel-app', 'reel-desk', 'quill', 'glass-term', 't420-board', 'glass-wm', 'kiln-zero-ssh'],
      lambda f: f in DESK),
 ]
+# the last member also takes every unnamed file past the other members' last one
+named = {f for f in order if any(pred(f) for _, _, pred in MEMBERS)}
+others = [i for i, f in enumerate(order) if any(pred(f) for _, _, pred in MEMBERS[:-1])]
+cutoff = max(others) if others else -1
+last, last_deps, last_pred = MEMBERS[-1]
+MEMBERS[-1] = (last, last_deps,
+               lambda f: last_pred(f) or (f not in named and order.index(f) > cutoff))
 placed = {}
 shutil.rmtree(out, ignore_errors=True)
 for name, deps, pred in MEMBERS:

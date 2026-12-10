@@ -46,10 +46,10 @@ secp256k1-fast  master           021634d1cf18e485d4c0f389cc25432f03a3615a
 shuttle         master           a8971af9352d0693c3af128389fd48a12492d9df
 skep            main             8eda72b155bb2065f5d1d5707d734cff147baa55
 spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
-stage           main             6042f8055cd90fee1264f65051b5532700c35ad9
+stage           main             0816cb7df26ff9a965170627a80a2f6cdb85e64c
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             77147e1f1c1cd1b0f08b7300956b133635d9fe16
+vessel          main             d82bad0ce41a5e5c50ad219d86166877acafa726
 warp            master           92b31bd75990694aaab82d03ca02b78a3069fb8e
 warren          master           24c2ffc632b531f663cdabefc42b00656b729741
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

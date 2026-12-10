@@ -3475,7 +3475,7 @@ EOF
   # THE CORE: the image installs the desk from here, then saves itself
   local base="http://10.0.2.2:$port/"
   { echo '(run-net-pipeline)'
-    echo '(defun kz-fnv (arr n) (let ((h 2166136261) (i 0)) (loop (when (>= i n) (return h)) (setq h (logand (* (logxor h (aref arr i)) 16777619) 4294967295)) (setq i (+ i 1)))))'
+    echo '(defun kz-fnv (arr n) (let ((hi 33052) (lo 40389) (i 0)) (loop (when (>= i n) (return (+ (* hi 65536) lo))) (let* ((l (logxor lo (aref arr i))) (m (* l 403))) (setq hi (logand (+ (ash m -16) (* hi 403) (ash (logand l 255) 8)) 65535) lo (logand m 65535))) (setq i (+ i 1)))))'
     echo '(defun kz-piece (url n hash) (let ((tries 0)) (loop (when (> tries 30) (return nil)) (let ((tb (modus-int::net-fetch-bytes url))) (when (and tb (= (cdr tb) n) (= (kz-fnv (car tb) n) hash)) (return (car tb)))) (setq tries (+ tries 1)))))'
     echo '(defun kz-fetch (base m) (let* ((total (let ((s 0)) (dolist (e m s) (setq s (+ s (cadr e)))))) (v (make-array total :element-type (quote (unsigned-byte 8)))) (off 0)) (dolist (e m v) (let ((p (kz-piece (concatenate (quote string) base (car e)) (cadr e) (caddr e)))) (when (null p) (return nil)) (replace v p :start1 off) (setq off (+ off (cadr e)))))))'
     echo "(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/tar.lisp")))) (if *kz-tar* (length *kz-tar*) (error \"t420: the desk system did not arrive\")))"

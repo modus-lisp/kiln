@@ -12,7 +12,7 @@ chirp           main             09035dfaa8587718cb7b12cf8357958add296c41
 chord           master           767e8a913b041e3af7d4724792b46bbf3a2a7026
 cl-consensus    master           b077059ae972a92fe3ae51f5fc8fa00816755e52
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
-cl-nostr        master           1d32427184ee1889ad9962125c8ca17c9eb3150e
+cl-nostr        master           b41664f2a69bded2517a5288a7d833105921efd1
 cl-sev-snp      main             81d3ce963771a0865ec6f41fe2b3d335090f98f4
 cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0
 cl-transport    master           19394b9ca11c128812ab45631c9e82eec31117b9
@@ -31,7 +31,7 @@ json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           a8a42e7f9b62716c55215f8330565dac3b0710ae
 mill            master           fc68d84c3e37cf35efbced92f28d9f898893d561
 modus           main             1f08581db4ab4e0a59a68d44a343b6a98eec5bcd
-natrium         master           82888a3e592fb69f5fe05aa7d9814f7d79971c6c
+natrium         master           fc6cc2cd7e542c1dadcd62322e09ca06bc033307
 operandi        main             e7b8e326fd0a30cf8b32495dc4d71011760356f0
 operandi-gui    operandi-on-ios  432ceb6bc8bdfc64f3d123fa1f806ab5d50cd041
 pagetree        master           59c328b7c585bf7c26098ddde095afb2415766b2
@@ -42,7 +42,7 @@ reed            master           fab5a534adc47de918084b62dce0ef492a514303
 reel            master           e3c5509f424197429076b0e1222d3e381ec6b462
 scribe          master           c3483303a2a12b08dfa91a4cf52011065cab99e0
 seal            master           bebd4c25a7cc6835dcecc7fe4143c22486853918
-secp256k1-fast  master           021634d1cf18e485d4c0f389cc25432f03a3615a
+secp256k1-fast  master           fe4946dff36990bdf9f3c2ce19388524cdb90b71
 shuttle         master           a8971af9352d0693c3af128389fd48a12492d9df
 skep            main             8eda72b155bb2065f5d1d5707d734cff147baa55
 spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb

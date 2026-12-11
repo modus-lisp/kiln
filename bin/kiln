@@ -2224,6 +2224,66 @@ print(" ".join(sorted(out)))
 PY
 }
 
+# board_glass_nostr DIR NAME: glass/nostr for a board whose glass is the desk's own few files
+# (kiln zero, kiln t420): the identity and admission file and the listener re-exports it reads, as
+# one small system NAME in DIR/NAME.tar -- plus glass's OWNER HOOKS (src/rfb.lisp, which a board's
+# glass leaves out), which nostr.lisp registers its store service with as it loads.
+board_glass_nostr() {
+  local dir=$1 name=$2 gz="$1/$2"
+  mkdir -p "$gz/src"
+  cp "$KILN_ROOT/glass/src/transports.lisp" "$gz/src/transports.lisp"
+  cp "$KILN_ROOT/glass/src/nostr.lisp" "$gz/src/nostr.lisp"
+  cat > "$gz/src/owner-hooks.lisp" <<'EOF'
+;;;; glass's owner hooks (src/rfb.lisp), for a board's glass, which has no rfb.lisp: nostr.lisp
+;;;; adds its store service as a hook, and the board's loop runs them.  The same definitions.
+(in-package #:glass)
+(defvar *owner-hooks* '())
+(unless (fboundp 'add-owner-hook)
+  (defun add-owner-hook (key function)
+    (setf *owner-hooks* (cons (cons key function) (remove key *owner-hooks* :key #'car)))
+    key)
+  (defun remove-owner-hook (key)
+    (setf *owner-hooks* (remove key *owner-hooks* :key #'car))
+    key)
+  (defun run-owner-hooks ()
+    (dolist (h *owner-hooks*) (ignore-errors (funcall (cdr h))))))
+EOF
+  printf '%s\n' ";;;; glass/nostr on a board: the identity and admission file over the board's glass." \
+    "(asdf:defsystem :$name :serial t" \
+    '  :components ((:module "src" :serial t :components ((:file "owner-hooks") (:file "transports") (:file "nostr")))))' \
+    > "$gz/$name.asd"
+  (cd "$dir" && tar cf "$name.tar" "$name")
+}
+
+# board_gateway_extras DIR PKG BOARD: the CA bundle (ca-bundle.lisp) and the client payload
+# (payload.lisp) as Lisp files in DIR, IN-PACKAGE PKG, for zero-gateway.lisp's *CA-BUNDLE* and
+# *PAYLOAD-*-B64*.  Prints the system components they make: (:file "ca-bundle") ...
+board_gateway_extras() {
+  local dir=$1 pkg=$2 board=$3
+  # THE ROOTS A RELAY'S CERTIFICATE CHAINS TO: a board has no /etc/ssl, and seal verifies
+  # (it refuses every wss:// relay without them).  This machine's bundle, as a string in
+  # the core; zero-gateway's %INSTALL-CA-BUNDLE writes it where seal looks.
+  local cab=${KILN_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+  [[ -s $cab ]] || die "kiln $board: no CA bundle at $cab (KILN_CA_BUNDLE names one)"
+  grep -q '["\\]' "$cab" && die "kiln $board: $cab has a quote or backslash; it cannot be a Lisp string as is"
+  { printf '(in-package #:%s)\n(setf *ca-bundle* "' "$pkg"; cat "$cab"; printf '")\n'; } > "$dir/ca-bundle.lisp"
+  local comps='(:file "ca-bundle")'
+  # THE CLIENT ITSELF: the published shell asks the box for the rest of itself on data
+  # channel 104 (glass-webrtc payload-channel.lisp), and a board has no disk to serve it
+  # from.  The built payload kiln local serves ($KILN_ETC/payload.js, tools/mksplit.lisp),
+  # as base64 in the core; %INSTALL-PAYLOAD writes it to the board's store and turns the channel on.
+  local pay=${KILN_PAYLOAD:-$HOME/.kiln/payload.js}
+  if [[ -s $pay ]]; then
+    { printf '(in-package #:%s)\n(setf *payload-js-b64* "' "$pkg"; base64 -w0 "$pay"; printf '")\n'
+      if [[ -s $pay.gz ]]; then printf '(setf *payload-gz-b64* "'; base64 -w0 "$pay.gz"; printf '")\n'; fi
+    } > "$dir/payload.lisp"
+    comps+=' (:file "payload")'
+  else
+    note "$board: no client payload at $pay (KILN_PAYLOAD names one): the board will not serve the shell"
+  fi
+  printf '%s' "$comps"
+}
+
 # zero_sources BASE... -- WITH... : each BASE repo, each WITH repo and every modus-lisp repo a
 # WITH repo's systems depend on (transitively), at its pin under $KILN_STATE/src.  BASE repos'
 # dependencies are not followed: kiln zero takes a few files from each.
@@ -2877,14 +2937,7 @@ EOF
       # desktop's identity -- gets just that file and the listener re-exports it reads, as one
       # small system in glass/nostr's place, after cl-transport/listeners and cl-nostr.
       if [[ " $order " == *" glass/nostr "* ]]; then
-        local gz="$w/tars/zero-glass-nostr"; mkdir -p "$gz/src"
-        cp "$KILN_ROOT/glass/src/transports.lisp" "$gz/src/transports.lisp"
-        cp "$KILN_ROOT/glass/src/nostr.lisp" "$gz/src/nostr.lisp"
-        printf '%s\n' ";;;; glass/nostr on the board: the identity and admission file over kiln-zero's glass." \
-          '(asdf:defsystem :zero-glass-nostr :serial t' \
-          '  :components ((:module "src" :serial t :components ((:file "transports") (:file "nostr")))))' \
-          > "$gz/zero-glass-nostr.asd"
-        (cd "$w/tars" && tar cf zero-glass-nostr.tar zero-glass-nostr)
+        board_glass_nostr "$w/tars" zero-glass-nostr
         # ...and somewhere to keep its stores (seat keys, enrolments, codes): the board's OPEN is
         # a Linux syscall with no OS behind it, which halts the core.  A cabinet filesystem routes
         # OPEN (modus lib/cabinet-fs.lisp); zero-gateway:start mounts one on a RAM disk.  --media's
@@ -2916,26 +2969,8 @@ EOF
       if [[ " $order " == *" glass-webrtc/nostr-lean "* ]]; then
         local gg="$w/tars/zero-gateway"; mkdir -p "$gg"
         cp "$KILN_ROOT/vessel/src/zero-gateway.lisp" "$gg/zero-gateway.lisp"
-        # THE ROOTS A RELAY'S CERTIFICATE CHAINS TO: a board has no /etc/ssl, and seal verifies
-        # (it refuses every wss:// relay without them).  This machine's bundle, as a string in
-        # the core; ZERO-GATEWAY:START writes it where seal looks, on the RAM cabinet.
-        local cab=${KILN_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
-        [[ -s $cab ]] || die "kiln zero: no CA bundle at $cab (KILN_CA_BUNDLE names one)"
-        grep -q '["\\]' "$cab" && die "kiln zero: $cab has a quote or backslash; it cannot be a Lisp string as is"
-        { printf '(in-package #:zero-gateway)\n(setf *ca-bundle* "'; cat "$cab"; printf '")\n'; } > "$gg/ca-bundle.lisp"
-        # THE CLIENT ITSELF: the published shell asks the box for the rest of itself on data
-        # channel 104 (glass-webrtc payload-channel.lisp), and a board has no disk to serve it
-        # from.  The built payload kiln local serves ($KILN_ETC/payload.js, tools/mksplit.lisp),
-        # as base64 in the core; ZERO-GATEWAY:START puts it on the cabinet and turns the channel on.
-        local pay=${KILN_PAYLOAD:-$HOME/.kiln/payload.js} gcomp='(:file "zero-gateway") (:file "ca-bundle")'
-        if [[ -s $pay ]]; then
-          { printf '(in-package #:zero-gateway)\n(setf *payload-js-b64* "'; base64 -w0 "$pay"; printf '")\n'
-            if [[ -s $pay.gz ]]; then printf '(setf *payload-gz-b64* "'; base64 -w0 "$pay.gz"; printf '")\n'; fi
-          } > "$gg/payload.lisp"
-          gcomp+=' (:file "payload")'
-        else
-          note "zero: no client payload at $pay (KILN_PAYLOAD names one): the board will not serve the shell"
-        fi
+        # the CA bundle and the client payload, in the core (board_gateway_extras says why)
+        local gcomp; gcomp='(:file "zero-gateway") '$(board_gateway_extras "$gg" zero-gateway zero) || exit 1
         printf '%s\n' "(asdf:defsystem :zero-gateway :serial t :components ($gcomp))" > "$gg/zero-gateway.asd"
         (cd "$w/tars" && tar cf zero-gateway.tar zero-gateway)
         order+=" zero-gateway"
@@ -3486,6 +3521,17 @@ EOF
   # what the desk already carries as its own files, and the one-thread bordeaux-threads the
   # image has (modus's SB-THREAD surface), are left out
   for x in $(python3 -c "import json;print(' '.join(json.load(open('$wdir/packages.json'))['order']))"); do
+    # glass/nostr (the lean gateway's identity and admission) over the desk's glass, as kiln zero
+    # does it (board_glass_nostr)
+    if [[ $x == glass/nostr ]]; then board_glass_nostr "$wdir" t420-glass-nostr; x=t420-glass-nostr; fi
+    # bordeaux-threads as the Zero has it: vessel's zero-bt.lisp, over modus's SB-THREAD (the
+    # real one takes modus's Genera arm, which a bare image has not got).  Its threads are the
+    # x64 image's with MODUS_X64_THREADS; without, MAKE-THREAD says so.
+    if [[ $x == bordeaux-threads ]]; then
+      mkdir -p "$wdir/t420-bt"; cp "$vessel/src/zero-bt.lisp" "$wdir/t420-bt/"
+      printf '%s\n' '(asdf:defsystem :t420-bt :components ((:file "zero-bt")))' > "$wdir/t420-bt/t420-bt.asd"
+      (cd "$wdir" && tar cf t420-bt.tar t420-bt); x=t420-bt
+    fi
     case $x in bordeaux-threads|scribe|glass|glass/*|cram|brotli-pure) continue ;; esac
     [[ -f $wdir/$x.tar ]] || die "kiln t420: no tarball for $x in $wdir"
     wsys+=("$x")
@@ -3504,6 +3550,35 @@ EOF
     wsys+=(t420-apps); wtars+=(t420-apps)
     t420_pieces "$out" "w$wi" "$wdir/t420-apps.tar"
     wi=$((wi + 1))
+  fi
+  # THE NOSTR GATEWAY IN THE DESK (vessel src/t420-gateway.lisp) with the lean gateway: the desk's
+  # frame turns it, a viewer attaches in this process, and the box's key and owner are on the data
+  # volume, not here.  Over zero-gateway.lisp's environment, CA bundle and payload.
+  if [[ " ${wsys[*]} " == *" glass-webrtc/nostr-lean "* ]]; then
+    local tg="$wdir/t420-gateway" gcomp; mkdir -p "$tg"
+    cp "$vessel/src/zero-gateway.lisp" "$vessel/src/t420-gateway.lisp" "$tg/"
+    # SOCKETS: the desk's own network is modus's one-connection TCP and has no SB-BSD-SOCKETS under
+    # it (%SBS-OPEN undefined, no resolver), and the relays are many connections on threads -- so
+    # the Zero's layer, many TCP connections and UDP over one receive pump, and SB-BSD-SOCKETS over
+    # them.  Modus's copy if it has one, else vessel's (the rule kiln zero follows).
+    local f src mnet=$modus/net vnet=$vessel/kernel/net
+    for f in tcp-conns bare-sockets; do
+      if [[ -f $mnet/$f.lisp ]]; then src=$mnet/$f.lisp
+      elif [[ -f $vnet/$f.lisp ]]; then src=$vnet/$f.lisp
+      else die "kiln t420: no $f.lisp in $mnet or $vnet"; fi
+      cp "$src" "$tg/$f.lisp"
+    done
+    gcomp=$(board_gateway_extras "$tg" zero-gateway t420) || exit 1
+    printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ((:file \"tcp-conns\") (:file \"bare-sockets\") (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\")))" > "$tg/t420-gateway.asd"
+    (cd "$wdir" && tar cf t420-gateway.tar t420-gateway)
+    wsys+=(t420-gateway)
+    if [[ $peas != 1 ]]; then
+      wtars+=(t420-gateway)
+      t420_pieces "$out" "w$wi" "$wdir/t420-gateway.tar"
+      wi=$((wi + 1))
+    fi
+    # glass's DM bot does its crypto on a thread of its own: the x64 image with threads
+    [[ $x64 == 1 ]] && export MODUS_X64_THREADS=1
   fi
   note "t420: with ${wsys[*]}"
   [[ $peas == 1 ]] && t420_pod "$out" "$sys" "$wdir" "$modus" "$vessel"
@@ -3609,6 +3684,10 @@ EOF
     kill "$srv" 2>/dev/null || true      # (it may have exited: a port already in use)
     grep -aq ':DESK' "$out/core-serial.log" \
       || die "kiln t420: the install did not reach the desk (see $out/core-serial.log); no disk written"
+    # a library that did not read is a desk missing half of what it was built with: no disk
+    if grep -aq 'install-tarball: INCOMPLETE' "$out/core-serial.log"; then
+      die "kiln t420: a library installed only partly ($(grep -a -A2 'install-tarball: INCOMPLETE' "$out/core-serial.log" | grep -a -o 'system=[^ ]*' | tr '\n' ' ')-- see $out/core-serial.log); no disk written"
+    fi
     # THE DISK: GPT, the EFI System Partition (120 MB, more for a big core) with BOOTX64.EFI and
     # CORE.BIN, then the log region (4096 sectors at --log-lba), which must start past the
     # partition: uefi-disk.sh says so when it would not
@@ -3630,6 +3709,10 @@ EOF
 
   grep -aq ':DESK' "$out/core-serial.log" \
     || die "kiln t420: the install did not reach the desk (see $out/core-serial.log); no disk written"
+  # a library that did not read is a desk missing half of what it was built with: no disk
+  if grep -aq 'install-tarball: INCOMPLETE' "$out/core-serial.log"; then
+    die "kiln t420: a library installed only partly ($(grep -a -A2 'install-tarball: INCOMPLETE' "$out/core-serial.log" | grep -a -o 'system=[^ ]*' | tr '\n' ' ')-- see $out/core-serial.log); no disk written"
+  fi
   # THE DISK
   # THE LOG REGION: the desk writes what its console prints to 4096 sectors at --log-lba
   # (vessel src/t420.lisp *T4-LOG-LBA*): a PC has no serial port to read.  The disk is padded to

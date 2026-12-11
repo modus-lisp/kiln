@@ -3591,10 +3591,13 @@ EOF
     note "t420: building the x64 UEFI image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"
     # MODUS_X64_BIG_HEAP: two ~216 MB semispaces instead of 104 MB (the browser's libraries did not
     # fit), the saved core at 0x38000000 -- so the machine needs ~1.1 GB (a T420 has 2 GB or more)
+    # MODUS_X64_DYN_HEAP: ...and then sized at boot to the RAM the firmware's map has free from
+    # 0x50000000 below 4 GB (an 8 GB T420: ~880 MB semispaces); a machine short of RAM there gets
+    # the fixed layout (and no core: its heap base differs). A modus without it ignores the knob.
     # MODUS_X64_GEN: the generational collector (the desk tenures its restored core at start-up,
     # vessel t420-desk.lisp %T4-GEN-GC-START; a modus without bare support ignores the knob)
     (cd "$modus" && MODUS_NET_BUILD=1 MODUS_NET_NOAUTO=1 MODUS_NET_NOFETCH=1 MODUS_VESSEL="$vessel" MODUS_X64_JIT=1 \
-       MODUS_X64_BIG_HEAP=1 MODUS_X64_GEN=1 MODUS_CL_REPL_OUT="$out/modus.efi" \
+       MODUS_X64_BIG_HEAP=1 MODUS_X64_DYN_HEAP=1 MODUS_X64_GEN=1 MODUS_CL_REPL_OUT="$out/modus.efi" \
        sbcl --dynamic-space-size 12288 --script mvm/build-uefi-cl-repl.lisp > "$out/image-build.log" 2>&1) \
       || die "kiln t420: image build failed (see $out/image-build.log)"
   else

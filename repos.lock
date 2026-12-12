@@ -3,7 +3,7 @@
 # Regenerate with:  bin/kiln lock
 # Format: <repo>  <branch>  <commit>
 
-bobbin          main             04b3ee51387899b39e99e82c377ce42419143074
+bobbin          main             67180e66f1dbd2d85f429ca6288e616193da82a1
 brotli-pure     master           b9d90dce23b345e3155fecdc3fd2d688c1e891f1
 cabinet         master           cdf844529f0f6127256d20822b6db05ba9ed3541
 cairn           master           b2f7d27f7586be6cd78fb3e55d2abd1dc98d8c4b
@@ -12,7 +12,7 @@ chirp           main             09035dfaa8587718cb7b12cf8357958add296c41
 chord           master           767e8a913b041e3af7d4724792b46bbf3a2a7026
 cl-consensus    master           b077059ae972a92fe3ae51f5fc8fa00816755e52
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
-cl-nostr        master           b41664f2a69bded2517a5288a7d833105921efd1
+cl-nostr        master           153f42d0893312684d8c1cc692d9039ef4e8d5ff
 cl-sev-snp      main             81d3ce963771a0865ec6f41fe2b3d335090f98f4
 cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0
 cl-transport    master           19394b9ca11c128812ab45631c9e82eec31117b9
@@ -30,7 +30,7 @@ illatio         main             ac0a9f99c68459506b8749f87325e2594a816611
 json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           a8a42e7f9b62716c55215f8330565dac3b0710ae
 mill            master           fc68d84c3e37cf35efbced92f28d9f898893d561
-modus           main             3c0fec9efc7d61ae145d7178893397309d8c998e
+modus           main             fbe413c3c02b4d834f0f9a259c317ba1e2ce1a24
 natrium         master           d0b1b4c8cc7b2c5779c0b299efb15ddbfbe1901b
 operandi        main             e7b8e326fd0a30cf8b32495dc4d71011760356f0
 operandi-gui    operandi-on-ios  432ceb6bc8bdfc64f3d123fa1f806ab5d50cd041
@@ -49,7 +49,7 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             0816cb7df26ff9a965170627a80a2f6cdb85e64c
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             798b238b3b8e72af2434846723f8893214ad844c
+vessel          main             145da5b2754ad677480f20f3cd5cf4a81270b337
 warp            master           92b31bd75990694aaab82d03ca02b78a3069fb8e
 warren          master           24c2ffc632b531f663cdabefc42b00656b729741
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

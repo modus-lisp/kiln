@@ -3240,7 +3240,10 @@ t420_pod() {
   cp "$vessel/src/zero-bt.lisp" "$pd/members/bordeaux-threads/"
   printf '%s\n' '(asdf:defsystem :bordeaux-threads :components ((:file "zero-bt")))' > "$pd/members/bordeaux-threads/bordeaux-threads.asd"
   { echo "bordeaux-threads"; cat "$pd/order.txt.0"; } > "$pd/order.txt"
-  python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
+  # the board's own glass/nostr (board_glass_nostr) where the libraries ask for glass/nostr
+  local as=""
+  [[ -d $wdir/t420-glass-nostr ]] && as="glass/nostr=t420-glass-nostr"
+  KILN_POD_AS="$as" python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
     < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln t420: cannot plan the pod"
   # THE WRITER: a hosted CLI of the image's own modus -- its compiler is the one every layer is
   # built against (another's layers the image declines: slower, never wrong).  i386: the hosted
@@ -3273,6 +3276,8 @@ t420_pod() {
 (load "$modus/lib/pea.lisp")
 (require "asdf")
 (defvar *plan* (with-open-file (s "$pd/plan.lisp") (read s)))
+(dolist (a (quote ($(for p in $as; do printf '("%s" . "%s") ' "${p%%=*}" "${p#*=}"; done))))
+  (push a asdf::*system-aliases*))
 (defvar *cache* "$KILN_STATE/peas/")
 (defvar *pod* "$out/t420-desk.pod")
 (load "$ROOT/boot/t420-pea-write.lisp")

@@ -32,7 +32,20 @@ def provider(dep):  # the pea that provides system DEP, or None (the image's own
         return where[dep]
     r = repo(dep)
     return r if r in have else latest.get(r)
+# SUBSTITUTES (KILN_POD_AS="glass/nostr=t420-glass-nostr ..."): a system the board supplies its own
+# version of, in WDIR/SUBSTITUTE/; its pea stands where the system falls in the order, and the
+# writer resolves the name to it (an ASDF alias)
+subst = dict(p.split('=', 1) for p in os.environ.get('KILN_POD_AS', '').split() if '=' in p)
 for x in pk['order']:
+    if x in subst:
+        s_ = subst[x]
+        if s_ not in libs:
+            deps = [p for p in (provider(d) for d in (pk['systems'][x].get('depends_on') or [])) if p]
+            libs[s_] = [s_, os.path.join(wdir, s_), deps, [s_]]
+            pos[s_] = len(plan)
+            plan.append(libs[s_])
+        where[x] = s_
+        continue
     r = repo(x)
     if x in skip or r in skip or r in have:
         continue

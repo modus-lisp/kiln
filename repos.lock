@@ -30,7 +30,7 @@ illatio         main             ac0a9f99c68459506b8749f87325e2594a816611
 json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           a8a42e7f9b62716c55215f8330565dac3b0710ae
 mill            master           fc68d84c3e37cf35efbced92f28d9f898893d561
-modus           main             7efb06021549d2b05852a373a0a6a247e8aac22d
+modus           main             f7b5d0b0d8369a63977dcce9c49a81d1a470a154
 natrium         master           d0b1b4c8cc7b2c5779c0b299efb15ddbfbe1901b
 operandi        main             e7b8e326fd0a30cf8b32495dc4d71011760356f0
 operandi-gui    operandi-on-ios  432ceb6bc8bdfc64f3d123fa1f806ab5d50cd041
@@ -49,7 +49,7 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             0816cb7df26ff9a965170627a80a2f6cdb85e64c
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             36b0a1c9fbbc8f24ec3b4fee0f6baaa0b4625816
+vessel          main             ccab0c6e29ee5029dc569b8a632cdbd6a735a0b3
 warp            master           92b31bd75990694aaab82d03ca02b78a3069fb8e
 warren          master           24c2ffc632b531f663cdabefc42b00656b729741
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

@@ -3236,18 +3236,28 @@ t420_pod() {
   python3 "$ROOT/boot/t420-pod-members.py" "$sys" "$pd/members" > "$pd/order.txt" || die "kiln t420: cannot split the desk into its pod's members"
   python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" bordeaux-threads scribe glass cram brotli-pure \
     < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln t420: cannot plan the pod"
-  # THE WRITER: a hosted i386 CLI of the image's own modus -- its compiler is the one every
-  # layer is built against (another's layers the image declines: slower, never wrong)
+  # THE WRITER: a hosted CLI of the image's own modus -- its compiler is the one every layer is
+  # built against (another's layers the image declines: slower, never wrong).  i386: the hosted
+  # i386 CLI.  x64: the hosted x64 CLI built with the bare image's vector layouts -- unpacked
+  # (unsigned-byte 32) and double-float vectors, narrow strings -- since the hosted default
+  # packs both and a layer's array code follows the layouts (PEA-IMAGE-CLASS :VECTORS); with
+  # those its class and codegen fingerprint are the desk's.
   writer=${KILN_PEA_WRITER:-}
   if [[ -z $writer ]]; then
     rev=$(git -C "$modus" rev-parse HEAD 2>/dev/null) || die "kiln t420: $modus is not a git checkout"
     [[ -z $(git -C "$modus" status --porcelain --untracked-files=no 2>/dev/null) ]] || rev="$rev-dirty-$(git -C "$modus" diff HEAD | sha256sum | cut -c1-12)"
-    writer=$KILN_STATE/pea-writer/$rev/i386
+    local warch=i386 wscript=mvm/build-i386-cli.lisp
+    local -a wenv=()
+    if [[ ${x64:-0} == 1 ]]; then
+      warch=x64 wscript=mvm/build-generic-cli.lisp
+      wenv=(MODUS_U32_VECTORS=0 MODUS_F64_VECTORS=0 MODUS_NARROW_STRINGS=1)
+    fi
+    writer=$KILN_STATE/pea-writer/$rev/$warch
     if [[ ! -x $writer ]]; then
-      note "t420: building the pea writer, a hosted i386 CLI of $modus (once per modus commit)"
+      note "t420: building the pea writer, a hosted $warch CLI of $modus (once per modus commit)"
       mkdir -p "${writer%/*}"
-      (cd "$modus" && MODUS_VESSEL="$vessel" MODUS_CLI_OUT="$writer.tmp" \
-         sbcl --dynamic-space-size 12288 --script mvm/build-i386-cli.lisp > "${writer%/*}/build.log" 2>&1 && [[ -x $writer.tmp ]]) \
+      (cd "$modus" && env "${wenv[@]}" MODUS_VESSEL="$vessel" MODUS_CLI_OUT="$writer.tmp" \
+         sbcl --dynamic-space-size 12288 --script $wscript > "${writer%/*}/build.log" 2>&1 && [[ -x $writer.tmp ]]) \
         || die "kiln t420: the pea writer build failed (see ${writer%/*}/build.log)"
       mv "$writer.tmp" "$writer"
     fi
@@ -3350,7 +3360,6 @@ USAGE
   done
   [[ -n $out_img ]] || die "kiln t420: --sd-image=OUT.img is required (try --help)"
   [[ -z $wifi_fw || -f $wifi_fw ]] || die "kiln t420: no WiFi firmware file $wifi_fw"
-  [[ $peas == 1 && $x64 == 1 ]] && die "kiln t420: --peas is i386 only (the peas' bytecode is the 32-bit kind)"
   out_img=$(realpath -m "$out_img")
   local -a miss=(); local c
   have_sbcl || miss+=("sbcl")

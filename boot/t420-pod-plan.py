@@ -19,15 +19,28 @@ have = {p[0] for p in plan}
 pk = json.load(open(os.path.join(wdir, 'packages.json')))
 def repo(x):
     return x.split('/')[0]
+# A repository's systems go in one pea while the order allows: a system joins its repo's latest
+# pea only if everything it depends on is in that pea or an earlier one.  Else it starts another
+# pea of the same repository (NAME+2 ...): cl-transport/ice needs seal, which needs
+# cl-transport/sockets, so cl-transport is two peas with seal between them.
+libs = {}       # pea name -> [name, dir, deps, systems]
+where = {}      # system -> pea name
+latest = {}     # repo -> its latest pea's name
+pos = {p[0]: i for i, p in enumerate(plan)}
 def provider(dep):  # the pea that provides system DEP, or None (the image's own: sb-posix ...)
+    if dep in where:
+        return where[dep]
     r = repo(dep)
-    return r if r in have or r in libs else None
-libs = {}
+    return r if r in have else latest.get(r)
 for x in pk['order']:
     r = repo(x)
     if x in skip or r in skip or r in have:
         continue
-    if r not in libs:
+    deps = [p for p in (provider(d) for d in (pk['systems'][x].get('depends_on') or [])) if p]
+    cur = latest.get(r)
+    if cur is not None and any(pos[p] > pos[cur] for p in deps if p != cur):
+        cur = None
+    if cur is None:
         d = os.path.join(members, r)
         if not os.path.isdir(d):
             os.makedirs(members, exist_ok=True)
@@ -43,13 +56,17 @@ for x in pk['order']:
                         os.rename(top, d)
             if not os.path.isdir(d):
                 sys.exit('t420-pod-plan: %s.tar has no %s/' % (x, r))
-        libs[r] = [r, d, [], []]
-        plan.append(libs[r])
-    libs[r][3].append(x)
-    for dep in pk['systems'][x].get('depends_on') or []:
-        p = provider(dep)
-        if p and p != r and p not in libs[r][2]:
-            libs[r][2].append(p)
+        n = sum(1 for p in libs.values() if repo(p[0].split('+')[0]) == r)
+        cur = r if n == 0 else '%s+%d' % (r, n + 1)
+        libs[cur] = [cur, d, ([latest[r]] if r in latest else []), []]
+        pos[cur] = len(plan)
+        plan.append(libs[cur])
+        latest[r] = cur
+    libs[cur][3].append(x)
+    where[x] = cur
+    for p in deps:
+        if p != cur and p not in libs[cur][2]:
+            libs[cur][2].append(p)
 
 def files(d):
     out = []

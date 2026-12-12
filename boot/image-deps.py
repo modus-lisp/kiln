@@ -138,12 +138,14 @@ def main():
         fetch_base(base, via)
         if full in seen or base not in asds: return
         seen.add(full)
-        for d in depends_on(asds[base], full):
+        sub_deps = depends_on(asds[base], full)
+        for d in sub_deps:
             visit(d, full)          # including the base itself, when the sub-system declares it
         tar = os.path.join(a.out, full + ".tar")
         os.makedirs(os.path.dirname(tar), exist_ok=True)
         with open(os.path.join(a.out, base + ".tar"), "rb") as s, open(tar, "wb") as d: d.write(s.read())
         info[full] = dict(source=info[base]["source"], commit=info[base]["commit"], subsystem_of=base,
+                          depends_on=sub_deps,
                           tar=full + ".tar", sha256=sha256(tar), bytes=os.path.getsize(tar))
         order.append(full)
     fetched = set()

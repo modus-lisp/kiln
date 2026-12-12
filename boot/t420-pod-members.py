@@ -23,7 +23,7 @@ for f in re.findall(r'\(:file "([^"]+)"\)', asd):
 
 BOARD = ('t420', 't420-usb', 't420-usb-disk', 't420-data', 't420-usb-audio', 't420-wifi', 't420-entropy')
 DESK = ('t420-gpu', 't420-video', 't420-video-mpeg2', 't420-video-vc1', 'zero-term',
-        't420-settings', 't420-files', 't420-desk', 't420-x64')
+        't420-settings', 't420-files', 'memory-app', 't420-desk', 't420-x64')
 MEMBERS = [  # name, dependencies, which desk files
     ('brotli-pure', [], lambda f: f.startswith('brotli-')),
     ('cram', [], lambda f: f.startswith('cram-')),

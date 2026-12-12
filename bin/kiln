@@ -3443,6 +3443,8 @@ EOF
   cp "$vessel/src/t420-settings.lisp" "$sys/src/t420-settings.lisp"
   # Files: warren over the data volume (warren from --with, installed after)
   cp "$vessel/src/t420-files.lisp" "$sys/src/t420-files.lisp"
+  # Memory: the young space, snapshot and browsed (vessel's memory-app.lisp)
+  cp "$vessel/src/memory-app.lisp" "$sys/src/memory-app.lisp"
   cp "$vessel/src/app.lisp" "$sys/src/app.lisp"
   cp "$vessel/src/t420-desk.lisp" "$sys/src/t420-desk.lisp"
   # --x64: the UEFI platform layer, LAST (it replaces i386 calls of t420.lisp and t420-desk.lisp)
@@ -3486,7 +3488,7 @@ EOF
      (:file "quill-package") (:file "quill-port") (:file "quill-keys") (:file "quill-buffer")
      (:file "quill-history") (:file "quill-render") (:file "quill-editor")
      (:file "glass-term") (:file "zero-term") (:file "zero-rfbs")
-     (:file "t420-settings") (:file "t420-files") (:file "t420-desk")))))
+     (:file "t420-settings") (:file "t420-files") (:file "memory-app") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   (cd "$out" && tar cf t420-desk.tar t420-desk)

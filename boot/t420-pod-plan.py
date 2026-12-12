@@ -81,6 +81,16 @@ for x in pk['order']:
         if p != cur and p not in libs[cur][2]:
             libs[cur][2].append(p)
 
+# THE BOARD'S OWN SYSTEMS (KILN_POD_LAST="t420-apps t420-gateway"): ones kiln t420 puts together
+# in WDIR/NAME/ (the apps over the libraries, the gateway with its socket layer).  Their .asd
+# names no dependencies -- they come after everything and use what is loaded -- so each is a
+# pea of its own, last, in that order, built against every pea before it.
+for s_ in os.environ.get('KILN_POD_LAST', '').split():
+    d = os.path.join(wdir, s_)
+    if not os.path.isfile(os.path.join(d, s_ + '.asd')):
+        sys.exit('t420-pod-plan: no %s/%s.asd' % (wdir, s_))
+    plan.append([s_, d, [p[0] for p in plan], [s_]])
+
 def files(d):
     out = []
     for base, dirs, fs in os.walk(d):

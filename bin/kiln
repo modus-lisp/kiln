@@ -3243,7 +3243,8 @@ t420_pod() {
   # the board's own glass/nostr (board_glass_nostr) where the libraries ask for glass/nostr
   local as=""
   [[ -d $wdir/t420-glass-nostr ]] && as="glass/nostr=t420-glass-nostr"
-  KILN_POD_AS="$as" python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
+  # the board's own systems (podlast: t420-apps, t420-gateway), after everything
+  KILN_POD_AS="$as" KILN_POD_LAST="${podlast[*]}" python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
     < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln t420: cannot plan the pod"
   # THE WRITER: a hosted CLI of the image's own modus -- its compiler is the one every layer is
   # built against (another's layers the image declines: slower, never wrong).  i386: the hosted
@@ -3305,7 +3306,7 @@ cmd_t420() {
   local out_img="" workspace=0 port=8099 keep=0 log_lba=262144 x64=0 wifi_fw="" peas=0
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
   # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
-  local -a withs=(conch fs-fat warren)
+  local -a withs=(conch fs-fat warren) podlast=()
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
@@ -3578,9 +3579,12 @@ EOF
     cp "$vessel/src/desk-browser.lisp" "$ta/"
     printf '%s\n' '(asdf:defsystem :t420-apps :serial t :components ((:file "desk-browser")))' > "$ta/t420-apps.asd"
     (cd "$wdir" && tar cf t420-apps.tar t420-apps)
-    wsys+=(t420-apps); wtars+=(t420-apps)
-    t420_pieces "$out" "w$wi" "$wdir/t420-apps.tar"
-    wi=$((wi + 1))
+    wsys+=(t420-apps)
+    if [[ $peas == 1 ]]; then podlast+=(t420-apps); else
+      wtars+=(t420-apps)
+      t420_pieces "$out" "w$wi" "$wdir/t420-apps.tar"
+      wi=$((wi + 1))
+    fi
   fi
   # THE NOSTR GATEWAY IN THE DESK (vessel src/t420-gateway.lisp) with the lean gateway: the desk's
   # frame turns it, a viewer attaches in this process, and the box's key and owner are on the data
@@ -3603,6 +3607,7 @@ EOF
     printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ((:file \"tcp-conns\") (:file \"bare-sockets\") (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\")))" > "$tg/t420-gateway.asd"
     (cd "$wdir" && tar cf t420-gateway.tar t420-gateway)
     wsys+=(t420-gateway)
+    [[ $peas == 1 ]] && podlast+=(t420-gateway)
     if [[ $peas != 1 ]]; then
       wtars+=(t420-gateway)
       t420_pieces "$out" "w$wi" "$wdir/t420-gateway.tar"

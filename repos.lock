@@ -14,6 +14,7 @@ cl-consensus    master           b077059ae972a92fe3ae51f5fc8fa00816755e52
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
 cl-nostr        master           153f42d0893312684d8c1cc692d9039ef4e8d5ff
 cl-sev-snp      main             81d3ce963771a0865ec6f41fe2b3d335090f98f4
+cl-smb          main             8864fe0cbe7010418e34f25daeb91a075be64a79
 cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0
 cl-transport    master           19394b9ca11c128812ab45631c9e82eec31117b9
 comb            main             4e4617b9e58c470c97972dcb807f5f05ace5a3ee

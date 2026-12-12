@@ -31,7 +31,16 @@ for x in pk['order']:
         d = os.path.join(members, r)
         if not os.path.isdir(d):
             os.makedirs(members, exist_ok=True)
-            subprocess.run(['tar', 'xf', os.path.join(wdir, pk['systems'][x]['tar']), '-C', members], check=True)
+            tar = os.path.join(wdir, pk['systems'][x]['tar'])
+            subprocess.run(['tar', 'xf', tar, '-C', members], check=True)
+            # a third-party tarball names its folder by release (cl-base64-20201016-git/)
+            if not os.path.isdir(d):
+                names = subprocess.run(['tar', 'tf', tar], check=True, capture_output=True, text=True).stdout.split()
+                tops = {n.split('/')[0] for n in names if n.split('/')[0]}
+                if len(tops) == 1:
+                    top = os.path.join(members, tops.pop())
+                    if os.path.isdir(top):
+                        os.rename(top, d)
             if not os.path.isdir(d):
                 sys.exit('t420-pod-plan: %s.tar has no %s/' % (x, r))
         libs[r] = [r, d, [], []]

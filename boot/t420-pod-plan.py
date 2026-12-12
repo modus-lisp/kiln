@@ -91,10 +91,17 @@ for s_ in os.environ.get('KILN_POD_LAST', '').split():
         sys.exit('t420-pod-plan: no %s/%s.asd' % (wdir, s_))
     plan.append([s_, d, [p[0] for p in plan], [s_]])
 
+# A pea's source layer: the repository's folder without its tests, tools and demos (weft's
+# inspect/ alone is 9 MB, and weft is three peas: the guest unpacked 13 MB per pea and ran out of
+# heap).  A system that loads a file from one of these fails in the writer, saying which.
+NOT_SOURCE = {'inspect', 'test', 'tests', 't', 'bench', 'benchmarks', 'demo', 'demos', 'docs', 'doc',
+              'tools', 'bin', 'examples', 'scripts'}
+
 def files(d):
     out = []
     for base, dirs, fs in os.walk(d):
-        dirs[:] = sorted(x for x in dirs if not x.startswith('.'))
+        top = os.path.abspath(base) == os.path.abspath(d)
+        dirs[:] = sorted(x for x in dirs if not x.startswith('.') and not (top and x in NOT_SOURCE))
         for f in sorted(fs):
             if not f.startswith('.'):
                 out.append(os.path.relpath(os.path.join(base, f), d))

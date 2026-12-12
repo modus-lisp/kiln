@@ -3240,7 +3240,8 @@ t420_pod() {
   cp "$vessel/src/zero-bt.lisp" "$pd/members/bordeaux-threads/"
   printf '%s\n' '(asdf:defsystem :bordeaux-threads :components ((:file "zero-bt")))' > "$pd/members/bordeaux-threads/bordeaux-threads.asd"
   { echo "bordeaux-threads"; cat "$pd/order.txt.0"; } > "$pd/order.txt"
-  # the board's own glass/nostr (board_glass_nostr) where the libraries ask for glass/nostr
+  # the board's own glass/nostr (board_glass_nostr) where the libraries ask for glass/nostr.  (The
+  # writer also takes glass/text and glass/fb for the desk's glass member, which carries both.)
   local as=""
   [[ -d $wdir/t420-glass-nostr ]] && as="glass/nostr=t420-glass-nostr"
   # the board's own systems (podlast: t420-apps, t420-gateway), after everything
@@ -3277,7 +3278,7 @@ t420_pod() {
 (load "$modus/lib/pea.lisp")
 (require "asdf")
 (defvar *plan* (with-open-file (s "$pd/plan.lisp") (read s)))
-(dolist (a (quote ($(for p in $as; do printf '("%s" . "%s") ' "${p%%=*}" "${p#*=}"; done))))
+(dolist (a (quote ($(for p in $as glass/text=glass glass/fb=glass; do printf '("%s" . "%s") ' "${p%%=*}" "${p#*=}"; done))))
   (push a asdf::*system-aliases*))
 (defvar *cache* "$KILN_STATE/peas/")
 (defvar *pod* "$out/t420-desk.pod")
@@ -3663,7 +3664,10 @@ EOF
       echo "(progn (setq *kz-tar* (kz-fetch \"$base\" *kz-list*)) (setq *kz-list* nil) (unless *kz-tar* (error \"t420: the pod did not arrive\")) :pod-fetched)"
       # VOUCHED FOR: the pod's SHA-256, from here -- the image replays its members' compiled
       # layers unsigned because this machine, which built them, says these are the bytes
-      echo "(let ((t0 (get-internal-real-time)) (r (pod-install-in-memory *kz-tar* :sha256 \"$(sha256sum "$out/t420-desk.pod" | cut -c1-64)\"))) (setq *kz-tar* nil) (list :pod (mapcar (lambda (m) (list (getf m :name) (getf m :layer-files))) r) :ms (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second)))"
+      # the pod checked and vouched for, then its octets dropped: the members install out of the
+      # pod one at a time, and the heap under QEMU (two 264 MB semispaces) is not the desk's
+      echo "(progn (defvar *kz-pod* nil) (setq *kz-pod* (pod-vouched *kz-tar* \"$(sha256sum "$out/t420-desk.pod" | cut -c1-64)\")) (setq *kz-tar* nil) :vouched)"
+      echo "(let ((t0 (get-internal-real-time)) (r (pod-install-in-memory (shiftf *kz-pod* nil)))) (list :pod (mapcar (lambda (m) (list (getf m :name) (getf m :layer-files))) r) :ms (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second)))"
     else
     echo '(modus-int::install-tarball-from-bytes *kz-tar*)'
     fi
@@ -3768,6 +3772,10 @@ PY
     kill "$srv" 2>/dev/null || true      # (it may have exited: a port already in use)
     grep -aq ':DESK' "$out/core-serial.log" \
       || die "kiln t420: the install did not reach the desk (see $out/core-serial.log); no disk written"
+    # the pod's install returns (:POD ...); an error there (heap exhausted, a pea that did not
+    # load) leaves the desk without its libraries, though the desk itself comes up
+    [[ $peas != 1 ]] || grep -aq '^(:POD (' "$out/core-serial.log" \
+      || die "kiln t420: the pod did not install ($(grep -a -m1 '^ERROR' "$out/core-serial.log") -- see $out/core-serial.log); no disk written"
     # a library that did not read is a desk missing half of what it was built with: no disk
     if grep -aq 'install-tarball: INCOMPLETE' "$out/core-serial.log"; then
       die "kiln t420: a library installed only partly ($(grep -a -A2 'install-tarball: INCOMPLETE' "$out/core-serial.log" | grep -a -o 'system=[^ ]*' | tr '\n' ' ')-- see $out/core-serial.log); no disk written"
@@ -3793,6 +3801,8 @@ PY
 
   grep -aq ':DESK' "$out/core-serial.log" \
     || die "kiln t420: the install did not reach the desk (see $out/core-serial.log); no disk written"
+  [[ $peas != 1 ]] || grep -aq '^(:POD (' "$out/core-serial.log" \
+    || die "kiln t420: the pod did not install ($(grep -a -m1 '^ERROR' "$out/core-serial.log") -- see $out/core-serial.log); no disk written"
   # a library that did not read is a desk missing half of what it was built with: no disk
   if grep -aq 'install-tarball: INCOMPLETE' "$out/core-serial.log"; then
     die "kiln t420: a library installed only partly ($(grep -a -A2 'install-tarball: INCOMPLETE' "$out/core-serial.log" | grep -a -o 'system=[^ ]*' | tr '\n' ' ')-- see $out/core-serial.log); no disk written"

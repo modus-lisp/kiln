@@ -3233,8 +3233,14 @@ EOF
 t420_pod() {
   local out=$1 sys=$2 wdir=$3 modus=$4 vessel=$5 pd=$1/podwork rev writer
   rm -rf "$pd"; mkdir -p "$pd"
-  python3 "$ROOT/boot/t420-pod-members.py" "$sys" "$pd/members" > "$pd/order.txt" || die "kiln t420: cannot split the desk into its pod's members"
-  python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" bordeaux-threads scribe glass cram brotli-pure \
+  python3 "$ROOT/boot/t420-pod-members.py" "$sys" "$pd/members" > "$pd/order.txt.0" || die "kiln t420: cannot split the desk into its pod's members"
+  # BORDEAUX-THREADS, first: vessel's zero-bt.lisp over modus's SB-THREAD, under the name
+  # libraries ask for (cl-transport/ice) -- the writer resolves it as ASDF does, the desk replays it
+  mkdir -p "$pd/members/bordeaux-threads"
+  cp "$vessel/src/zero-bt.lisp" "$pd/members/bordeaux-threads/"
+  printf '%s\n' '(asdf:defsystem :bordeaux-threads :components ((:file "zero-bt")))' > "$pd/members/bordeaux-threads/bordeaux-threads.asd"
+  { echo "bordeaux-threads"; cat "$pd/order.txt.0"; } > "$pd/order.txt"
+  python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
     < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln t420: cannot plan the pod"
   # THE WRITER: a hosted CLI of the image's own modus -- its compiler is the one every layer is
   # built against (another's layers the image declines: slower, never wrong).  i386: the hosted

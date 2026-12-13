@@ -3643,6 +3643,34 @@ EOF
     done
     echo "(progn (setq *kz-tar* nil) (let ((reg (kz-fetch \"$base\" (quote $(cat "$out/regular.lisp")))) (bold (kz-fetch \"$base\" (quote $(cat "$out/bold.lisp"))))) (unless (and reg bold) (error \"t420: the fonts did not arrive\")) (setf glass::*font-regular* (scribe:open-font reg) glass::*font-bold* (scribe:open-font bold))) :fonts)"
     echo "(let ((mono (kz-fetch \"$base\" (quote $(cat "$out/mono.lisp"))))) (unless mono (error \"t420: the mono font did not arrive\")) (setf *kiln-mono-font* (scribe:open-font mono)) :mono)"
+    # SCRIBE'S FACES, as boot/ios-world.lisp gives the phone them: scribe opens a face by path
+    # into its source tree (*FONTS-DIR*, which ASDF computed -- on the T420 it was not even
+    # bound), so MATCH-FONT found no face and Web (weft) drew pages with no text.  The faces
+    # glass already holds go into scribe's cache; with Web, the other nine Liberation faces too
+    # (3.3 MB), so serif, italic and bold text have theirs.  The directories name nothing, so
+    # a script's fallback face (Noto, not shipped here) is a quiet miss, not an unbound variable.
+    echo "(progn (setq scribe::*fonts-dir* (pathname \"/fonts/\") scribe::*corpus-dir* (pathname \"/fonts/\")) (setf (gethash (list :sans :regular :roman) scribe::*font-cache*) glass::*font-regular* (gethash (list :sans :bold :roman) scribe::*font-cache*) glass::*font-bold* (gethash (list :mono :regular :roman) scribe::*font-cache*) *kiln-mono-font*) :faces)"
+    if [[ " ${wsys[*]} " == *" loom/glass "* ]]; then
+      while read -r fam wt st face; do
+        t420_pieces "$out" "face-$face" "$KILN_ROOT/scribe/fonts/$face.ttf"
+        echo "(let ((b (kz-fetch \"$base\" (quote $(cat "$out/face-$face.lisp"))))) (unless b (error \"t420: $face did not arrive\")) (setf (gethash (list :$fam :$wt :$st) scribe::*font-cache*) (scribe:open-font b)) :$face)"
+      done <<'FACES'
+sans regular italic LiberationSans-Italic
+sans bold italic LiberationSans-BoldItalic
+serif regular roman LiberationSerif-Regular
+serif regular italic LiberationSerif-Italic
+serif bold roman LiberationSerif-Bold
+serif bold italic LiberationSerif-BoldItalic
+mono regular italic LiberationMono-Italic
+mono bold roman LiberationMono-Bold
+mono bold italic LiberationMono-BoldItalic
+FACES
+    fi
+    # brotli's static dictionary, the same way: LOAD-DICT reads data/dictionary.bin through ASDF on
+    # first use, so every brotli-encoded page (example.org) failed on the T420 with "no applicable
+    # method for ASDF:COMPONENT-NAME".  120 KB into *DICT* now, wherever the image has brotli-pure.
+    t420_pieces "$out" face-brotli-dict "$KILN_ROOT/brotli-pure/data/dictionary.bin"
+    echo "(if (find-package \"BROTLI-PURE\") (let ((b (kz-fetch \"$base\" (quote $(cat "$out/face-brotli-dict.lisp"))))) (unless b (error \"t420: the brotli dictionary did not arrive\")) (setf (symbol-value (find-symbol \"*DICT*\" \"BROTLI-PURE\")) b) :brotli-dict) :no-brotli)"
     # GLYPHS INTO THE CORE: the first time a character is drawn at a size, scribe rasterizes and
     # hints it -- ~0.5 s each under QEMU, a visible hitch on the T420 -- and glass caches it.  So
     # the sizes the desk draws (app.lisp: chrome 16, Terminal 14, Notes 17 and its bold title 22,
@@ -3700,7 +3728,7 @@ EOF
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
     t420_seed "$out_img" $((log_lba + 4032))
     t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
-    [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod}
+    [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
     return 0
   fi
@@ -3728,7 +3756,7 @@ EOF
     || die "kiln t420: writing the disk failed (see $out/disk.log)"
   t420_seed "$out_img" $((log_lba + 4032))
   t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
-  [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod}
+  [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}
   note "t420: $out_img ($(du -h "$out_img" | cut -f1)) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
 }
 

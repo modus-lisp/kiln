@@ -3449,6 +3449,12 @@ EOF
   cp "$vessel/src/t420-desk.lisp" "$sys/src/t420-desk.lisp"
   # --x64: the UEFI platform layer, LAST (it replaces i386 calls of t420.lisp and t420-desk.lisp)
   [[ $x64 == 1 ]] && cp "$vessel/src/t420-x64.lisp" "$sys/src/t420-x64.lisp"
+  # The sampling profiler (vessel kernel/net/bare-perf.lisp and its x86-64 sampler): (cpu-begin),
+  # let it run, (cpu-top).  Kernel files, so in the image's package.
+  if [[ $x64 == 1 && -f $vessel/kernel/net/bare-perf-x64.lisp ]]; then
+    for f in bare-perf bare-perf-x64; do
+      { echo '(in-package "MODUS-INT")'; cat "$vessel/kernel/net/$f.lisp"; } > "$sys/src/$f.lisp"; done
+  fi
   cat > "$sys/t420-desk.asd" <<'EOF'
 ;;;; kiln t420's desk, as ONE system in load order (the image installs one tarball).
 (asdf:defsystem :t420-desk
@@ -3491,6 +3497,7 @@ EOF
      (:file "t420-settings") (:file "t420-files") (:file "memory-app") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
+  [[ -f $sys/src/bare-perf-x64.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "t420-x64") (:file "bare-perf") (:file "bare-perf-x64")))))/' "$sys/t420-desk.asd"
   (cd "$out" && tar cf t420-desk.tar t420-desk)
   cp "$KILN_ROOT/scribe/fonts/LiberationSans-Regular.ttf" "$KILN_ROOT/scribe/fonts/LiberationSans-Bold.ttf" \
      "$KILN_ROOT/scribe/fonts/LiberationMono-Regular.ttf" "$out/"
@@ -3600,7 +3607,7 @@ EOF
     # vessel t420-desk.lisp %T4-GEN-GC-START; a modus without bare support ignores the knob)
     (cd "$modus" && MODUS_NET_BUILD=1 MODUS_NET_NOAUTO=1 MODUS_NET_NOFETCH=1 MODUS_VESSEL="$vessel" MODUS_X64_JIT=1 \
        MODUS_X64_BIG_HEAP=1 MODUS_X64_DYN_HEAP=1 MODUS_X64_GEN=1 MODUS_CL_REPL_OUT="$out/modus.efi" \
-       sbcl --dynamic-space-size 12288 --script mvm/build-uefi-cl-repl.lisp > "$out/image-build.log" 2>&1) \
+       MODUS_SYMMAP="$out/modus.symmap" sbcl --dynamic-space-size 12288 --script mvm/build-uefi-cl-repl.lisp > "$out/image-build.log" 2>&1) \
       || die "kiln t420: image build failed (see $out/image-build.log)"
   else
   note "t420: building the i386 image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"
@@ -3689,6 +3696,23 @@ FACES
     # translating every module here ships it hot.  (The area is a sixteenth of the RAM, up to
     # ~103 MB: boot-i386-cl.lisp +I386-CL-JIT-MAX+; 64 MB under this 1 GB QEMU.)
     if [[ $x64 == 1 ]]; then
+      # the image's own functions by name in CPU-TOP (bare-perf): the build's symbol map, run at its
+      # link address, 100 names a form
+      if [[ -f $out/modus.symmap && -f $sys/src/bare-perf-x64.lisp ]]; then
+        python3 - "$out/modus.symmap" <<'PY'
+import sys
+parts = []
+for line in open(sys.argv[1]):
+    if line.startswith('#') or not line.strip():
+        continue
+    va, size, _off, name = line.rstrip('\n').split('\t', 3)
+    parts.append('#x%s %d "%s"' % (va.lstrip('0') or '0', int(size), name.replace('\\', '\\\\').replace('"', '\\"')))
+print('(modus-int::perf-image-names 0 :begin)')
+for c in range(0, len(parts), 100):
+    print('(modus-int::perf-image-names 0 #(%s))' % ' '.join(parts[c:c + 100]))
+print('(modus-int::perf-image-names 0 :end)')
+PY
+      fi
       echo '(list :jit-eager (modus-int::%jit-eager-all))'
       echo '(save-and-die nil)'
     else

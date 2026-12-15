@@ -3473,6 +3473,8 @@ EOF
   cp "$vessel/src/t420-desk.lisp" "$sys/src/t420-desk.lisp"
   # --x64: the UEFI platform layer, LAST (it replaces i386 calls of t420.lisp and t420-desk.lisp)
   [[ $x64 == 1 ]] && cp "$vessel/src/t420-x64.lisp" "$sys/src/t420-x64.lisp"
+  # ... and xHCI's keyboards and mice, for a PC newer than the T420 (vessel src/pc-xhci.lisp)
+  [[ $x64 == 1 && -f $vessel/src/pc-xhci.lisp ]] && cp "$vessel/src/pc-xhci.lisp" "$sys/src/pc-xhci.lisp"
   # The sampling profiler (vessel kernel/net/bare-perf.lisp and its x86-64 sampler): (cpu-begin),
   # let it run, (cpu-top).  Kernel files, so in the image's package.
   if [[ $x64 == 1 && -f $vessel/kernel/net/bare-perf-x64.lisp ]]; then
@@ -3521,6 +3523,7 @@ EOF
      (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
+  [[ -f $sys/src/pc-xhci.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "pc-xhci") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   [[ -f $sys/src/bare-perf-x64.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "t420-x64") (:file "bare-perf") (:file "bare-perf-x64")))))/' "$sys/t420-desk.asd"
   (cd "$out" && tar cf t420-desk.tar t420-desk)
   cp "$KILN_ROOT/scribe/fonts/LiberationSans-Regular.ttf" "$KILN_ROOT/scribe/fonts/LiberationSans-Bold.ttf" \

@@ -1,6 +1,7 @@
-"""t420-pod-plan.py MEMBERS WDIR SKIP... -- the plan of kiln t420 --peas's pod, as Lisp for
-boot/t420-pea-write.lisp: the desk's members (MEMBERS, from t420-pod-members.py, which printed
-them in order on stdin: NAME DEP,DEP) and then the --with libraries (WDIR/packages.json, its
+"""pea-plan.py MEMBERS WDIR SKIP... -- the plan of a pod's peas, as Lisp for boot/pea-write.lisp
+(kiln t420 --peas, kiln peas): first the members on stdin, in order, NAME DEP,DEP (the desk's,
+from t420-pod-members.py; kiln peas gives bordeaux-threads alone, or nothing), each in MEMBERS/NAME;
+then the libraries (WDIR/packages.json, its
 tarballs unpacked under MEMBERS).  A library is one pea per repository: the systems of one
 tarball (natrium/gossamer and natrium) go in one pea, where the first of them falls in the
 order.  SKIP: libraries the desk carries as members already (and bordeaux-threads, which the
@@ -68,7 +69,7 @@ for x in pk['order']:
                     if os.path.isdir(top):
                         os.rename(top, d)
             if not os.path.isdir(d):
-                sys.exit('t420-pod-plan: %s.tar has no %s/' % (x, r))
+                sys.exit('pea-plan: %s.tar has no %s/' % (x, r))
         n = sum(1 for p in libs.values() if repo(p[0].split('+')[0]) == r)
         cur = r if n == 0 else '%s+%d' % (r, n + 1)
         libs[cur] = [cur, d, ([latest[r]] if r in latest else []), []]
@@ -88,7 +89,7 @@ for x in pk['order']:
 for s_ in os.environ.get('KILN_POD_LAST', '').split():
     d = os.path.join(wdir, s_)
     if not os.path.isfile(os.path.join(d, s_ + '.asd')):
-        sys.exit('t420-pod-plan: no %s/%s.asd' % (wdir, s_))
+        sys.exit('pea-plan: no %s/%s.asd' % (wdir, s_))
     plan.append([s_, d, [p[0] for p in plan], [s_]])
 
 # A pea's source layer: the repository's folder without its tests, tools and demos (weft's

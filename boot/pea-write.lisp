@@ -1,11 +1,14 @@
-;;;; t420-pea-write.lisp -- kiln t420 --peas: make (or reuse) a pea for each member of the desk's
-;;;; pod, and write the pod.  Run in a hosted modus CLI built from the image's own modus: its
-;;;; compiler is the "modus" each layer is built against (the image declines another's layers
-;;;; and reads their source -- slower, never wrong).  Bound before this file is loaded:
+;;;; pea-write.lisp -- make (or reuse) a pea for each library of a plan, with this image's
+;;;; compiled layer, and write the pod: kiln t420 --peas (the desk's pod) and kiln peas (one
+;;;; writer per kind of image, merged after by boot/pea-merge.lisp).  Run in a hosted modus CLI
+;;;; built from the image's own modus: its compiler is the "modus" each layer is built against
+;;;; (an image declines another's layers and reads their source -- slower, never wrong).  Bound
+;;;; before this file is loaded:
 ;;;;   *PLAN*   ((NAME DIR (DEP ...) (SYSTEM ...) (FILE ...)) ...), dependencies first
-;;;;            (boot/t420-pod-plan.py)
+;;;;            (boot/pea-plan.py)
 ;;;;   *CACHE*  a directory of peas kept between builds, NAME@SOURCE-ID.pea
-;;;;   *POD*    the pod to write
+;;;;   *POD*    the pod to write, or NIL for none
+;;;;   *OUT*    (optional) a directory to copy each pea to as NAME.pea
 ;;;; A cached pea is reused when it has this member's source and its layer was built against
 ;;;; what is installed here now (the members before it, at their sources, and this compiler).
 ;;;; It is only registered: loaded (replayed) only once a member after it must be made, which
@@ -40,7 +43,11 @@
               (pea-register (pea-from-octets octets))
               (incf made)))
         (push (%pea-read-file file) peas)
+        (when (and (boundp '*out*) (symbol-value '*out*))
+          (%pea-write-file (concatenate 'string (symbol-value '*out*) name ".pea") (car peas)))
         (format t "~&PEA ~a ~a ~d ms~%" name (if reuse "cached" "made") (kpw-ms t0)))))
-  (let ((pod (pod-build :name "t420-desk" :roots '("t420-desk") :members (nreverse peas))))
-    (%pea-write-file *pod* pod)
-    (format t "~&POD ~a ~d bytes: ~d made, ~d cached, ~d ms~%" *pod* (length pod) made kept (kpw-ms *t0*))))
+  (if *pod*
+      (let ((pod (pod-build :name "t420-desk" :roots '("t420-desk") :members (nreverse peas))))
+        (%pea-write-file *pod* pod)
+        (format t "~&POD ~a ~d bytes: ~d made, ~d cached, ~d ms~%" *pod* (length pod) made kept (kpw-ms *t0*)))
+      (format t "~&PEAS ~d made, ~d cached, ~d ms~%" made kept (kpw-ms *t0*))))

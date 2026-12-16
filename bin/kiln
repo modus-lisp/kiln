@@ -16,6 +16,8 @@
 #   kiln android          the Android app: the same, as an APK (built here)
 #   kiln mac ...          the Mac app: modus in a native window, running the desk
 #   kiln t420 --sd-image=OUT.img   the desk on a PC (ThinkPad T420): a disk to boot
+#   kiln peas SYSTEM...   peas of SYSTEM and what it needs: source + a compiled layer for
+#                         every kind of modus image (32-bit, x64, AArch64), one set for all
 #   kiln profiles         saved flag sets: kiln local ... --save-profile=NAME
 #   kiln speech           voices and recognizers: what is here, and fetch more
 #   kiln lock             refresh repos.lock from the org's live refs
@@ -3224,11 +3226,58 @@ for i in range(0, len(es), 150):
 EOF
 }
 
+# PEA WRITERS.  pea_writer MODUS VESSEL KIND: the path of a hosted modus CLI of MODUS that writes
+# a pea's compiled layer for one kind of image, built once per modus commit (and per diff, when the
+# checkout is dirty) into $KILN_STATE/pea-writers/REV/KIND.  Its compiler is the one the layer is
+# built against; an image replays a layer only when its class (PEA-IMAGE-CLASS) and that compiler's
+# codegen fingerprint are its own, so a writer is chosen by what its layer is for:
+#   i386      every 32-bit image, hosted and bare: i386, ARM32, PowerPC, 68k (the portable shape)
+#   x64       hosted x86-64: Linux and Windows
+#   aarch64   AArch64, hosted and bare (the Pi, QEMU virt)
+#   x64-desk  the bare x64 desk (kiln t420 --x64): the hosted x64 CLI with the bare image's vector
+#             layouts -- unpacked (unsigned-byte 32) and double-float vectors, narrow strings --
+#             since the hosted default packs both and a layer's array code follows the layouts
+#             (PEA-IMAGE-CLASS :VECTORS); with those its class and fingerprint are the desk's
+pea_writer() {
+  local modus=$1 vessel=$2 kind=$3 rev script w
+  local -a wenv=()
+  case $kind in
+    i386) script=mvm/build-i386-cli.lisp ;;
+    x64) script=mvm/build-generic-cli.lisp ;;
+    x64-desk) script=mvm/build-generic-cli.lisp; wenv=(MODUS_U32_VECTORS=0 MODUS_F64_VECTORS=0 MODUS_NARROW_STRINGS=1) ;;
+    aarch64) script=mvm/build-aarch64-cli.lisp ;;
+    *) die "no pea writer for $kind (i386, x64, aarch64, x64-desk)" ;;
+  esac
+  rev=$(git -C "$modus" rev-parse HEAD 2>/dev/null) || die "$modus is not a git checkout"
+  [[ -z $(git -C "$modus" status --porcelain --untracked-files=no 2>/dev/null) ]] || rev="$rev-dirty-$(git -C "$modus" diff HEAD | sha256sum | cut -c1-12)"
+  w=$KILN_STATE/pea-writers/$rev/$kind
+  if [[ ! -x $w ]]; then
+    note "building the $kind pea writer, a hosted CLI of $modus (once per modus commit)"
+    mkdir -p "${w%/*}"
+    (cd "$modus" && env "${wenv[@]}" MODUS_VESSEL="$vessel" MODUS_CLI_OUT="$w.tmp" \
+       sbcl --dynamic-space-size 12288 --script $script > "$w.build.log" 2>&1 && [[ -x $w.tmp ]]) \
+      || die "the $kind pea writer build failed (see $w.build.log)"
+    mv "$w.tmp" "$w"
+  fi
+  echo "$w"
+}
+
+# pea_run KIND: what runs a KIND writer here -- nothing on its own machine (and i386 on x86-64),
+# else qemu-user (KILN_QEMU_<ARCH> names one)
+pea_run() {
+  local m; m=$(uname -m)
+  case $1 in
+    i386) [[ $m == x86_64 || $m == i?86 ]] || echo "${KILN_QEMU_I386:-qemu-i386}" ;;
+    x64|x64-desk) [[ $m == x86_64 ]] || echo "${KILN_QEMU_X86_64:-qemu-x86_64}" ;;
+    aarch64) [[ $m == aarch64 || $m == arm64 ]] || echo "${KILN_QEMU_AARCH64:-$(command -v qemu-aarch64 || command -v qemu-aarch64-static || echo qemu-aarch64)}" ;;
+  esac
+}
+
 # kiln t420 --peas: the desk's pod.  OUT the build directory, SYS the staged desk system, WDIR
 # the --with tarballs and packages.json, MODUS / VESSEL the checkouts.  Splits the desk into one
 # system per library (boot/t420-pod-members.py), adds the --with libraries
-# (boot/t420-pod-plan.py), and has a hosted i386 modus CLI of MODUS write a pea of each and the
-# pod (boot/t420-pea-write.lisp), reusing the peas in $KILN_STATE/peas that still hold.  Leaves
+# (boot/pea-plan.py), and has a hosted i386 modus CLI of MODUS write a pea of each and the
+# pod (boot/pea-write.lisp), reusing the peas in $KILN_STATE/peas that still hold.  Leaves
 # OUT/pod.lisp and OUT/peasrc.lisp, the piece lists of the pod and of lib/pea.lisp.
 t420_pod() {
   local out=$1 sys=$2 wdir=$3 modus=$4 vessel=$5 pd=$1/podwork rev writer
@@ -3245,33 +3294,13 @@ t420_pod() {
   local as=""
   [[ -d $wdir/t420-glass-nostr ]] && as="glass/nostr=t420-glass-nostr"
   # the board's own systems (podlast: t420-apps, t420-gateway), after everything
-  KILN_POD_AS="$as" KILN_POD_LAST="${podlast[*]}" python3 "$ROOT/boot/t420-pod-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
+  KILN_POD_AS="$as" KILN_POD_LAST="${podlast[*]}" python3 "$ROOT/boot/pea-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
     < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln t420: cannot plan the pod"
-  # THE WRITER: a hosted CLI of the image's own modus -- its compiler is the one every layer is
-  # built against (another's layers the image declines: slower, never wrong).  i386: the hosted
-  # i386 CLI.  x64: the hosted x64 CLI built with the bare image's vector layouts -- unpacked
-  # (unsigned-byte 32) and double-float vectors, narrow strings -- since the hosted default
-  # packs both and a layer's array code follows the layouts (PEA-IMAGE-CLASS :VECTORS); with
-  # those its class and codegen fingerprint are the desk's.
+  # THE WRITER: a hosted CLI of the image's own modus (pea_writer): i386, or x64-desk for --x64
   writer=${KILN_PEA_WRITER:-}
   if [[ -z $writer ]]; then
-    rev=$(git -C "$modus" rev-parse HEAD 2>/dev/null) || die "kiln t420: $modus is not a git checkout"
-    [[ -z $(git -C "$modus" status --porcelain --untracked-files=no 2>/dev/null) ]] || rev="$rev-dirty-$(git -C "$modus" diff HEAD | sha256sum | cut -c1-12)"
-    local warch=i386 wscript=mvm/build-i386-cli.lisp
-    local -a wenv=()
-    if [[ ${x64:-0} == 1 ]]; then
-      warch=x64 wscript=mvm/build-generic-cli.lisp
-      wenv=(MODUS_U32_VECTORS=0 MODUS_F64_VECTORS=0 MODUS_NARROW_STRINGS=1)
-    fi
-    writer=$KILN_STATE/pea-writer/$rev/$warch
-    if [[ ! -x $writer ]]; then
-      note "t420: building the pea writer, a hosted $warch CLI of $modus (once per modus commit)"
-      mkdir -p "${writer%/*}"
-      (cd "$modus" && env "${wenv[@]}" MODUS_VESSEL="$vessel" MODUS_CLI_OUT="$writer.tmp" \
-         sbcl --dynamic-space-size 12288 --script $wscript > "${writer%/*}/build.log" 2>&1 && [[ -x $writer.tmp ]]) \
-        || die "kiln t420: the pea writer build failed (see ${writer%/*}/build.log)"
-      mv "$writer.tmp" "$writer"
-    fi
+    local warch=i386; [[ ${x64:-0} == 1 ]] && warch=x64-desk
+    writer=$(pea_writer "$modus" "$vessel" $warch) || exit 1
   fi
   mkdir -p "$KILN_STATE/peas"
   cat > "$pd/run.lisp" <<EOF
@@ -3282,7 +3311,7 @@ t420_pod() {
   (push a asdf::*system-aliases*))
 (defvar *cache* "$KILN_STATE/peas/")
 (defvar *pod* "$out/t420-desk.pod")
-(load "$ROOT/boot/t420-pea-write.lisp")
+(load "$ROOT/boot/pea-write.lisp")
 EOF
   note "t420: writing the desk's pod ($(grep -c '^ ("' "$pd/plan.lisp") peas; those in $KILN_STATE/peas that hold are reused)"
   MODUS_FASL_DIR="$pd/fasl" MODUS_PEA_DIR="$pd/unpack" "$writer" --non-interactive --load "$pd/run.lisp" > "$pd/write.log" 2>&1 \
@@ -3353,7 +3382,7 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       compiling the source -- the install under QEMU ~4x faster.  The peas
                       are kept in $KILN_STATE/peas: a library whose source and dependencies
                       have not changed is not compiled again.  The CLI is built once per
-                      modus commit into $KILN_STATE/pea-writer (or KILN_PEA_WRITER names one).
+                      modus commit into $KILN_STATE/pea-writers (or KILN_PEA_WRITER names one).
                       i386 only.
 
   KILN_MODUS / KILN_VESSEL name a modus / vessel checkout to build from instead.
@@ -3831,6 +3860,140 @@ PY
 # kiln, brought up to date -- cloned when missing, fast-forwarded when that cannot lose
 # anything, and otherwise left alone with the reason printed.  It never resets, stashes,
 # switches a branch or deletes.  See boot/sync.sh.
+cmd_peas() {
+  # PEAS FOR EVERY KIND OF IMAGE.  For each SYSTEM and, transitively, what it depends on (the
+  # workspace's checkouts at repos.lock's commits, Quicklisp releases for the rest: kiln zero's
+  # resolver), one pea per repository (boot/pea-plan.py), each holding the source and a compiled
+  # layer from each writer (pea_writer: i386, x64, aarch64 by default) -- built in parallel, each
+  # writer installing the plan in order (boot/pea-write.lisp), then merged (boot/pea-merge.lisp).
+  # An image replays the layer of its own class and compiler and reads the source where it has
+  # none.  Writers' peas are kept in $KILN_STATE/peas/KIND: a library whose source,
+  # dependencies and compiler have not changed is not compiled again.
+  local out=$PWD/peas kinds="i386 x64 aarch64" pod="" keep=0
+  local -a systems=()
+  while [[ $# -gt 0 ]]; do
+    local arg=$1 val=""
+    [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
+    case $arg in
+      --out) out=${val:?--out=DIR} ;;
+      --kinds|--arch) kinds=${val:?--kinds=i386,x64,aarch64}; kinds=${kinds//,/ } ;;
+      --pod) pod=${val:?--pod=NAME} ;;
+      --keep) keep=1 ;;
+      -h|--help)
+        cat <<'EOF'
+kiln peas [--out=DIR] [--kinds=i386,x64,aarch64] [--pod=NAME] SYSTEM...
+
+Peas of SYSTEM and everything it needs, one per repository, each with its source and
+a compiled layer per kind of image:
+  i386      every 32-bit modus, hosted and bare (i386, ARM32, PowerPC, 68k)
+  x64       hosted x86-64 (Linux, Windows)
+  aarch64   AArch64, hosted and bare (the Pi, QEMU virt)
+  x64-desk  the bare x64 desk (kiln t420 --x64)
+An image replays the layer of its own kind and modus and reads the source where none
+fits: one set of peas for all of them.  The layers are tied to what the modus checkout's compiler
+($KILN_ROOT/modus, or KILN_MODUS) makes of them: a modus whose compiler makes
+something else reads the source.
+
+  --out=DIR    where the peas go, NAME.pea (default ./peas)
+  --pod=NAME   also DIR/NAME.pod: the peas in install order, one file (POD-LOAD).  A
+               32-bit image cannot hold one of 16 MB or more: give it the peas
+  --keep       keep the work directory ($KILN_STATE/peas-work)
+
+The peas are not signed.  An image uses a pea's compiled layers only from a pea it
+trusts (lib/pea.lisp): signed by a trusted key, vouched for by hash (POD-INSTALL-IN-
+MEMORY :SHA256), or every pea, with *PEA-TRUST* :ANY.
+EOF
+        return ;;
+      -*) die "kiln peas: unknown option $arg (try --help)" ;;
+      *) systems+=("$1") ;;
+    esac
+    shift
+  done
+  [[ ${#systems[@]} -gt 0 ]] || die "kiln peas: which systems? (kiln peas --help)"
+  local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel}
+  local work=$KILN_STATE/peas-work k
+  [[ -f $modus/lib/pea.lisp ]] || die "kiln peas: no modus checkout at $modus"
+  for k in $kinds; do case $k in i386|x64|aarch64|x64-desk) ;; *) die "kiln peas: no kind $k (i386, x64, aarch64, x64-desk)" ;; esac; done
+  rm -rf "$work"; mkdir -p "$work/with" "$work/members" "$out"
+  out=$(cd "$out" && pwd -P)
+  # THE CLOSURE, one tarball a system
+  local lock; lock=$(mktemp)
+  python3 "$ROOT/boot/image-deps.py" --out "$work/with" --root "$KILN_ROOT" --lock "$lock" \
+    --archives "$modus/test/ladder/tars" $(for a in "$HOME"/quicklisp/dists/*/archives; do [[ -d $a ]] && printf -- '--archives %s ' "$a"; done) \
+    "${systems[@]}" > "$work/with/packages.json" \
+    || { rm -f "$lock"; die "kiln peas: cannot resolve ${systems[*]} (see $work/with/packages.json)"; }
+  rm -f "$lock"
+  # BORDEAUX-THREADS as modus has it: vessel's zero-bt.lisp over modus's SB-THREAD, under the
+  # name libraries ask for (the real one takes modus's Genera arm), as kiln t420's pod does
+  : > "$work/order.txt"
+  if python3 -c "import json,sys; sys.exit(0 if 'bordeaux-threads' in json.load(open('$work/with/packages.json'))['order'] else 1)"; then
+    mkdir -p "$work/members/bordeaux-threads"
+    cp "$vessel/src/zero-bt.lisp" "$work/members/bordeaux-threads/"
+    printf '%s\n' '(asdf:defsystem :bordeaux-threads :components ((:file "zero-bt")))' > "$work/members/bordeaux-threads/bordeaux-threads.asd"
+    echo "bordeaux-threads" > "$work/order.txt"
+  fi
+  python3 "$ROOT/boot/pea-plan.py" "$work/members" "$work/with" bordeaux-threads < "$work/order.txt" > "$work/plan.lisp" \
+    || die "kiln peas: cannot plan the peas"
+  local -a names; mapfile -t names < <(grep -o '^ ("[^"]*"' "$work/plan.lisp" | cut -d'"' -f2)
+  note "peas: ${#names[@]} (${names[*]}), layers for: $kinds"
+  # THE WRITERS, built (once per modus commit) and run in parallel, each its own directories
+  local -A writer=() pid=()
+  for k in $kinds; do mkdir -p "$work/$k"; pea_writer "$modus" "$vessel" $k > "$work/$k/writer" & pid[$k]=$!; done
+  for k in $kinds; do wait "${pid[$k]}" || exit 1; writer[$k]=$(cat "$work/$k/writer"); done
+  for k in $kinds; do
+    mkdir -p "$work/$k/out" "$KILN_STATE/peas/$k"
+    cat > "$work/$k/run.lisp" <<EOF
+(load "$modus/lib/pea.lisp")
+(require "asdf")
+(defvar *plan* (with-open-file (s "$work/plan.lisp") (read s)))
+(defvar *cache* "$KILN_STATE/peas/$k/")
+(defvar *pod* nil)
+(defvar *out* "$work/$k/out/")
+(load "$ROOT/boot/pea-write.lisp")
+EOF
+    ( MODUS_FASL_DIR="$work/$k/fasl" MODUS_PEA_DIR="$work/$k/unpack" $(pea_run $k) "${writer[$k]}" \
+        --non-interactive --load "$work/$k/run.lisp" < /dev/null > "$work/$k/write.log" 2>&1 ) &
+    pid[$k]=$!
+  done
+  local failed=""
+  for k in $kinds; do
+    if wait "${pid[$k]}" && grep -aq '^PEAS ' "$work/$k/write.log"; then
+      note "peas: $k: $(grep -a '^PEAS ' "$work/$k/write.log" | cut -c6-)"
+    else
+      failed+=" $k"
+    fi
+  done
+  [[ -z $failed ]] || die "kiln peas: the writer failed for$failed (see $work/<kind>/write.log)"
+  # ONE PEA EACH, every layer in it -- merged by any writer (only reads and writes peas): one
+  # that runs here without an emulator, a 64-bit one before i386, whose arrays stop at 2^24
+  # elements (a pod of 15 libraries is 22 MB)
+  local mk=""
+  for k in x64 x64-desk aarch64 i386; do
+    [[ " $kinds " == *" $k "* ]] || continue
+    [[ -z $(pea_run $k) ]] && { mk=$k; break; }
+  done
+  mk=${mk:-${kinds%% *}}
+  {
+    echo "(load \"$modus/lib/pea.lisp\")"
+    printf '(defvar *names* (quote ('; printf '"%s" ' "${names[@]}"; echo ')))'
+    printf '(defvar *dirs* (quote ('; for k in $kinds; do printf '"%s/%s/out/" ' "$work" "$k"; done; echo ')))'
+    echo "(defvar *out* \"$out/\")"
+    if [[ -n $pod ]]; then echo "(defvar *pod* \"$pod\")"; else echo "(defvar *pod* nil)"; fi
+    echo "(defvar *roots* nil)"
+    echo "(load \"$ROOT/boot/pea-merge.lisp\")"
+  } > "$work/merge.lisp"
+  $(pea_run $mk) "${writer[$mk]}" --non-interactive --load "$work/merge.lisp" < /dev/null > "$work/merge.log" 2>&1 \
+    && [[ $(grep -ac '^MERGED ' "$work/merge.log") == "${#names[@]}" ]] || die "kiln peas: merging failed (see $work/merge.log)"
+  # the pod holds every pea whole: one smaller than they are is a broken one
+  if [[ -n $pod ]]; then
+    local sum=0 n; for n in "${names[@]}"; do sum=$((sum + $(wc -c < "$out/$n.pea"))); done
+    (( $(wc -c < "$out/$pod.pod") >= sum )) || { rm -f "$out/$pod.pod"; die "kiln peas: $pod.pod came out smaller than its peas"; }
+  fi
+  grep -a '^MERGED \|^POD ' "$work/merge.log" | sed "s|$out/||; s/^/  /" >&2
+  [[ $keep == 1 ]] || rm -rf "$work"
+  note "peas: ${#names[@]} in $out"
+}
+
 cmd_sync() {
   local dest="" a
   local -a flags=()
@@ -4246,6 +4409,7 @@ case "${1:-}" in
   android) shift; cmd_android "$@" ;;
   zero) shift; cmd_zero "$@" ;;
   t420) shift; cmd_t420 "$@" ;;
+  peas) shift; cmd_peas "$@" ;;
   desktop) shift; cmd_desktop "$@" ;;
   profiles) shift; cmd_profiles ;;
   build) shift; cmd_build "$@" ;;

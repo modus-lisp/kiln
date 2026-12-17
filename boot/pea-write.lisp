@@ -9,8 +9,9 @@
 ;;;;   *CACHE*  a directory of peas kept between builds, NAME@SOURCE-ID.pea
 ;;;;   *POD*    the pod to write, or NIL for none
 ;;;;   *OUT*    (optional) a directory to copy each pea to as NAME.pea
-;;;; A cached pea is reused when it has this member's source and its layer was built against
-;;;; what is installed here now (the members before it, at their sources, and this compiler).
+;;;; A cached pea is reused when it has this member's source and the same systems of it (two
+;;;; builds can want different ones: cl-transport with its event loop and without), depends on
+;;;; the same peas, and its layer was built against what is installed here now (the members before it, at their sources, and this compiler).
 ;;;; It is only registered: loaded (replayed) only once a member after it must be made, which
 ;;;; loads every member before it first.  A member made is loaded from source with its records
 ;;;; captured, and its new pea is cached.
@@ -30,7 +31,11 @@
              (sid (pea-source-id (pea-from-octets (pea-build :name name :depends-on deps :systems sys :layers (list source)))))
              (file (concatenate 'string *cache* name "@" sid ".pea"))
              (cached (and (probe-file file) (ignore-errors (pea-read file))))
-             (reuse (and cached (pea-usable-layers cached) t)))
+             (reuse (and cached
+                         (equal (mapcar (lambda (s) (getf s :name)) (getf (pea-manifest cached) :systems)) systems)
+                         (equal (pea-depends-on cached) deps)
+                         (pea-usable-layers cached)
+                         t)))
         (if reuse
             (progn (pea-register cached) (push (list cached systems) unloaded) (incf kept))
             (let* ((layer (progn

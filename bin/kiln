@@ -3174,6 +3174,35 @@ with open(img, 'r+b') as f:
 EOF
 }
 
+# t420_card IMG DIR: CONFIG.TXT and PEAS/ on IMG's EFI partition (vessel src/pc-files.lisp)
+t420_card() {
+  local at="$1@@1048576" dir=$2 cfg f; cfg=$(mktemp)
+  if [[ -n $dir && -f $dir/CONFIG.TXT ]]; then cp "$dir/CONFIG.TXT" "$cfg"; else
+    cat > "$cfg" <<'EOF'
+# Settings for the modus desk, read when it starts.
+# One "name = value" to a line. Take off the # to use one.
+
+# Hours from UTC: -5, 1, 5.5 ...
+#time-zone = 0
+
+# A time server to set the clock by (none: the machine's own clock)
+#time-server = none
+
+# The windows open at the start, by their names in the menu
+#windows = Station Clock, Activity
+
+# "no" leaves the apps in the PEAS folder alone
+#peas = yes
+EOF
+    sed -i 's/$/\r/' "$cfg"
+  fi
+  mcopy -o -i "$at" "$cfg" ::/CONFIG.TXT && mmd -i "$at" ::/PEAS || { rm -f "$cfg"; return 1; }
+  rm -f "$cfg"
+  for f in ${dir:+"$dir"/PEAS/*}; do
+    case $f in *.pea|*.PEA) mcopy -i "$at" "$f" ::/PEAS/ || return 1 ;; esac
+  done
+}
+
 # The 6205's firmware FILE written raw at sector LBA of IMG, past the log region; nothing when FILE
 # is empty.  The core was told LBA and the length (*T4I-FW-LBA*).  The disk must already reach past
 # it (t420_disk_sectors): on a GPT disk the backup header and table are the last 33 sectors, and
@@ -3351,7 +3380,7 @@ cmd_t420() {
   # 16 KB pieces each checked against an FNV-1a manifest), set the core's restart hook to the
   # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
-  local out_img="" workspace=0 port=8099 keep=0 log_lba="" x64=0 wifi_fw="" peas=0 public=0
+  local out_img="" workspace=0 port=8099 keep=0 log_lba="" x64=0 wifi_fw="" peas=0 public=0 card=""
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
   # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
   local -a withs=(conch fs-fat warren) podlast=()
@@ -3367,12 +3396,13 @@ cmd_t420() {
       --x64) x64=1 ;;
       --peas) peas=1 ;;
       --public) public=1 ;;
+      --card) card=${val:?--card=DIR} ;;
       --wifi-firmware) wifi_fw=${val:?--wifi-firmware=FILE} ;;
       --with) withs+=("${val:?--with=SYSTEM}") ;;
       -h|--help)
         cat >&2 <<'USAGE'
 kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64] [--with=SYSTEM]
-          [--wifi-firmware=FILE] [--peas] [--public]
+          [--wifi-firmware=FILE] [--peas] [--public] [--card=DIR]
   — the desk on a PC with a BIOS (or a UEFI machine's CSM), 32-bit bare-metal modus:
     write OUT.img to a USB stick or SD card and boot it.  Built and tested on a ThinkPad T420.
 
@@ -3405,8 +3435,12 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       modus commit into $KILN_STATE/pea-writers (or KILN_PEA_WRITER names one).
                       i386 only.
 
+  --card=DIR          files for the disk's partition (--x64): DIR/CONFIG.TXT, else one of settings
+                      commented out, and DIR/PEAS/*.pea, installed at the desk's start (kiln peas
+                      --kinds=x64-desk makes them).  The partition is FAT32: both can be changed on
+                      any computer afterwards (vessel src/pc-files.lisp)
   --public            an image for anybody's machine: nothing controls it from outside and it
-                      names no server.  No command sectors, no log over UDP, no gateway (--with
+                      names no server (the card's CONFIG.TXT can).  No command sectors, no log over UDP, no gateway (--with
                       of it is refused), no time server (the CMOS clock), and no seed sector: the
                       seed is the disk's SSH key, which everybody with the image would have, and
                       a desk writes its log only to a disk that carries one -- so this one
@@ -3429,6 +3463,8 @@ USAGE
   done
   [[ -n $out_img ]] || die "kiln t420: --sd-image=OUT.img is required (try --help)"
   [[ -z $wifi_fw || -f $wifi_fw ]] || die "kiln t420: no WiFi firmware file $wifi_fw"
+  [[ -z $card || $x64 == 1 ]] || die "kiln t420: --card is for --x64's disk (the BIOS one has no partition)"
+  [[ -z $card || -d $card ]] || die "kiln t420: no directory $card"
   [[ $public == 0 || -z $wifi_fw ]] || die "kiln t420: --public ships no firmware: drop --wifi-firmware"
   out_img=$(realpath -m "$out_img")
   local -a miss=(); local c
@@ -3537,8 +3573,9 @@ EOF
   # ... and xHCI's keyboards and mice, for a PC newer than the T420 (vessel src/pc-xhci.lisp)
   [[ $x64 == 1 && -f $vessel/src/pc-xhci.lisp ]] && cp "$vessel/src/pc-xhci.lisp" "$sys/src/pc-xhci.lisp"
   # ... and OHCI's and UHCI's, the full-speed companions of older chipsets' EHCI (vessel src/pc-ohci.lisp,
-  # pc-uhci.lisp: the 2006-2010 Macs' internal keyboards are on one or the other)
-  for f in pc-ohci pc-uhci; do
+  # pc-uhci.lisp: the 2006-2010 Macs' internal keyboards are on one or the other); and the boot
+  # card's CONFIG.TXT and PEAS (pc-files.lisp)
+  for f in pc-ohci pc-uhci pc-files; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
   # The sampling profiler (vessel kernel/net/bare-perf.lisp and its x86-64 sampler): (cpu-begin),
@@ -3590,7 +3627,7 @@ EOF
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   [[ -f $sys/src/pc-xhci.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "pc-xhci") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
-  for f in pc-ohci pc-uhci; do
+  for f in pc-ohci pc-uhci pc-files; do
     [[ -f $sys/src/$f.lisp ]] && sed -i "s/(:file \"t420-x64\")))))/(:file \"$f\") (:file \"t420-x64\")))))/" "$sys/t420-desk.asd"
   done
   [[ -f $sys/src/bare-perf-x64.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "t420-x64") (:file "bare-perf") (:file "bare-perf-x64")))))/' "$sys/t420-desk.asd"
@@ -3792,7 +3829,7 @@ FACES
     # glass caches a glyph at (glass/text.lisp %GLYPH-ENTRY), and the cache ships in the core.
     echo '(let ((n 0)) (flet ((warm (chars size font) (dotimes (i (length chars)) (let ((gid (scribe:font-glyph-index font (char-code (char chars i))))) (dotimes (q 4) (glass::%glyph-entry font gid size q) (incf n)))))) (let ((ascii (make-string 95))) (dotimes (i 95) (setf (char ascii i) (code-char (+ 32 i)))) (dolist (sz (list 12 13 14 16 17)) (warm ascii sz (glass:default-font))) (dolist (sz (list 12 13 14 16 17 22)) (warm ascii sz (glass:default-font t))) (warm "0123456789:" 40 (glass:default-font)) (warm ascii 14 *kiln-mono-font*))) n)'
     echo "(progn (setq *t4-log-lba* $log_lba *t4-cmd-lba* $((log_lba + 2560))) :log-lba)"
-    [[ $public == 0 ]] || echo '(progn (setq *t4-remote-control* nil *t4-ntp-server* nil *t4-log-udp* nil) :public)'
+    [[ $public == 0 ]] || echo '(progn (setq *t4-remote-control* nil *t4-ntp-server* nil *t4-log-udp* nil *kiln-time-zone* 0) :public)'
     [[ -z $wifi_fw ]] || echo "(progn (setq *t4i-fw-lba* $((log_lba + 4096)) *t4i-fw-bytes* $(stat -c %s "$wifi_fw")) :wifi-firmware)"
     echo '(progn (glass.desk:make-desk (glass:make-framebuffer 64 48)) (setq modus-int::*core-restart-hook* (quote kiln-t420-main)) :desk)'
     # EVERYTHING NATIVE BEFORE THE SAVE: the tier translates a function at its first call,
@@ -3858,8 +3895,9 @@ PY
     # THE DISK: GPT, the EFI System Partition (120 MB, more for a big core) with BOOTX64.EFI,
     # MODUS.EFI and CORE.BIN, then the log region (4096 sectors at --log-lba), which must start past the
     # partition: uefi-disk.sh says so when it would not
-    (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" "$(t420_disk_sectors $log_lba "$wifi_fw")" "$log_lba" > "$out/disk.log" 2>&1) \
+    (cd "$modus" && SPARE_MB=64 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" "$(t420_disk_sectors $log_lba "$wifi_fw")" "$log_lba" > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
+    t420_card "$out_img" "$card" || die "kiln t420: writing CONFIG.TXT and PEAS failed"
     [[ $public == 1 ]] || t420_seed "$out_img" $((log_lba + 4032))
     t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
     [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}

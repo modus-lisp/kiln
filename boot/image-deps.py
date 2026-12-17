@@ -49,6 +49,24 @@ def sha256(p):
         for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
     return h.hexdigest()
 
+OTHER_LISPS = "allegro|ccl|clozure|ecl|abcl|clisp|cmucl?|clasp|lispworks|mkcl|genera|scl|corman|mezzano"
+
+def split_list(text, at):
+    """The list whose elements start at AT, just past its "(": the text of its atoms, and the text of
+    each sublist (its own sublists in it, without their parentheses)."""
+    atoms, subs, depth = [], [], 0
+    for tok in re.finditer(r'"(?:[^"\\]|\\.)*"|#[+-]\s*\([^()]*\)|[()]|[^()"]+?(?=[()"]|#[+-]\s*\(|$)', text[at:], flags=re.S):
+        t = tok.group(0)
+        if t == "(":
+            depth += 1
+            if depth == 1: subs.append("")
+        elif t == ")":
+            if depth == 0: break
+            depth -= 1; atoms.append(" ")
+        elif depth: subs[-1] += " " + t + " "
+        elif not re.match(r"#[+-]\s*\(", t): atoms.append(t)
+    return "".join(atoms), [x.strip() for x in subs]
+
 def depends_on(asd_text, system):
     """Names in the :depends-on lists of the defsystem for SYSTEM (or all, if the
     file has one defsystem)."""
@@ -62,14 +80,14 @@ def depends_on(asd_text, system):
     deps = []
     for b in chosen:
         b = re.split(r":components\b", b, flags=re.I)[0]   # not the per-file :depends-on inside :components
-        for m in re.finditer(r":depends-on\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)", b, flags=re.I):
-            body = m.group(1)
-            body = re.sub(r"#[+-]\s*\(?[^\s()]*\)?", " ", body)   # feature conditionals
-            for sub in re.finditer(r"\(([^()]*)\)", body):          # (:version "x" "1") / (:feature ...)
-                toks = re.findall(r'"([^"]+)"|([A-Za-z0-9*+.:/_-]+)', sub.group(1))
+        for m in re.finditer(r":depends-on\s*\(", b, flags=re.I):
+            body, subs = split_list(b, m.end())
+            body = re.sub(r"#[+-]\s*[^\s()]*", " ", body)          # feature conditionals
+            for sub in subs:       # (:version "x" "1") / (:feature :sbcl (:require "x")), nested or not
+                if re.match(r":feature\s+:(%s)\b" % OTHER_LISPS, sub, flags=re.I): continue
+                toks = re.findall(r'"([^"]+)"|([A-Za-z0-9*+.:/_-]+)', sub)
                 names = [a or b for a, b in toks if (a or b).lower() not in (":version", ":feature", ":require")]
-                if names: deps.append(names[0] if sub.group(1).lower().startswith(":version") else names[-1])
-            body = re.sub(r"\([^()]*\)", " ", body)
+                if names: deps.append((names[0] if sub.lower().startswith(":version") else names[-1]).lstrip("#:"))
             for a, b in re.findall(r'"([^"]+)"|([A-Za-z0-9*+.:/_-]+)', body):
                 n = (a or b).lstrip("#:")
                 if n and not n.startswith(":"): deps.append(n)

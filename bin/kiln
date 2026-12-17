@@ -3174,12 +3174,13 @@ with open(img, 'r+b') as f:
 EOF
 }
 
-# t420_card IMG DIR PUBLIC WIFI: what a person sees on IMG's partition beside the desk itself (vessel
+# t420_card IMG DIR PUBLIC WIFI REMOTE PAGE: what a person sees on IMG's partition beside the desk itself (vessel
 # src/pc-files.lisp): CONFIG.TXT, PEAS/, WIFI.BIN (the firmware), and unless PUBLIC the files the
 # desk writes, at their full size and each in one run -- it overwrites them in place and never
-# touches the filesystem: LOG.TXT, SEED.BIN (t420_seed's sector) and COMMAND.BIN (the rig's channel)
+# touches the filesystem: LOG.TXT, SEED.BIN (t420_seed's sector) and COMMAND.BIN (the rig's channel).
+# REMOTE 1: the build can be reached from a browser, so CONFIG.TXT's template has those settings too
 t420_card() {
-  local at="$1@@1048576" dir=$2 public=$3 wifi=$4 cfg f w; cfg=$(mktemp)
+  local at="$1@@1048576" dir=$2 public=$3 wifi=$4 remote=${5:-0} page=${6:-} cfg f w; cfg=$(mktemp)
   if [[ $public != 1 ]]; then
     w=$(mktemp -d)
     python3 - "$w" <<'PY' && mcopy -i "$at" "$w/LOG.TXT" "$w/SEED.BIN" "$w/COMMAND.BIN" ::/ || { rm -rf "$w" "$cfg"; return 1; }
@@ -3208,6 +3209,21 @@ PY
 
 # "no" leaves the apps in the PEAS folder alone
 #peas = yes
+EOF
+    [[ $remote != 1 ]] || cat >> "$cfg" <<EOF
+
+# Using this desk from a browser somewhere else. The Settings window's Remote tab does the same.
+# While it is on, the owner can see and use this desk from anywhere.
+#remote-access = yes
+
+# Who may connect, and is sent the link: a nostr npub, a hex key or a name@domain
+#remote-owner = name@domain
+
+# The nostr relays the two ends find each other through, with a space between two
+#remote-relays = wss://
+
+# The web page the link opens
+$([[ -n $page ]] || printf '#')remote-page = ${page:-https://}
 EOF
     sed -i 's/$/\r/' "$cfg"
   fi
@@ -3395,7 +3411,7 @@ cmd_t420() {
   # 16 KB pieces each checked against an FNV-1a manifest), set the core's restart hook to the
   # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
-  local out_img="" workspace=0 port=8099 keep=0 log_lba="" x64=0 wifi_fw="" peas=0 public=0 card=""
+  local out_img="" workspace=0 port=8099 keep=0 log_lba="" x64=0 wifi_fw="" peas=0 public=0 card="" remote_page=""
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
   # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
   local -a withs=(conch fs-fat warren) podlast=()
@@ -3412,12 +3428,13 @@ cmd_t420() {
       --peas) peas=1 ;;
       --public) public=1 ;;
       --card) card=${val:?--card=DIR} ;;
+      --remote-page) remote_page=${val:?--remote-page=URL} ;;
       --wifi-firmware) wifi_fw=${val:?--wifi-firmware=FILE} ;;
       --with) withs+=("${val:?--with=SYSTEM}") ;;
       -h|--help)
         cat >&2 <<'USAGE'
 kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64] [--with=SYSTEM]
-          [--wifi-firmware=FILE] [--peas] [--public] [--card=DIR]
+          [--wifi-firmware=FILE] [--peas] [--public] [--card=DIR] [--remote-page=URL]
   — the desk on a PC with a BIOS (or a UEFI machine's CSM), 32-bit bare-metal modus:
     write OUT.img to a USB stick or SD card and boot it.  Built and tested on a ThinkPad T420.
 
@@ -3455,11 +3472,15 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       --kinds=x64-desk makes them).  The partition is FAT32: both can be changed on
                       any computer afterwards (vessel src/pc-files.lisp)
   --public            an image for anybody's machine: nothing controls it from outside and it
-                      names no server (the card's CONFIG.TXT can).  No command sectors, no log over UDP, no gateway (--with
-                      of it is refused), no time server (the CMOS clock), and no SEED.BIN: the
+                      names no server (the card's CONFIG.TXT can).  No command channel, no log over UDP, no time server (the CMOS clock), and no SEED.BIN: the
                       seed is the disk's SSH key, which everybody with the image would have, and
                       a desk writes its log only to a disk that has one -- so this one
-                      writes to no disk.  Its randomness is timing jitter alone: not for keys.
+                      writes to no disk.  With glass-webrtc/nostr-lean it can be reached from a browser,
+                      which is off until the person at it turns it on (Settings, Remote), says
+                      for whom and through which relays, and has moved the pointer enough for
+                      the desk's key to be made from
+  --remote-page=URL   --x64: the web client that remote access's link opens, written in the
+                      disk's CONFIG.TXT
 
   KILN_MODUS / KILN_VESSEL name a modus / vessel checkout to build from instead.
   Takes ~10 minutes: the image build (~4), the install under QEMU (~5), the disk.
@@ -3574,6 +3595,7 @@ EOF
   cp "$vessel/src/t420-video.lisp" "$sys/src/t420-video.lisp"
   cp "$vessel/src/t420-video-mpeg2.lisp" "$sys/src/t420-video-mpeg2.lisp"
   cp "$vessel/src/t420-video-vc1.lisp" "$sys/src/t420-video-vc1.lisp"
+  cp "$vessel/src/t420-remote.lisp" "$sys/src/t420-remote.lisp"
   cp "$vessel/src/t420-settings.lisp" "$sys/src/t420-settings.lisp"
   # Files: warren over the data volume (warren from --with, installed after), and file shares
   # on the network mounted beside it (cl-smb from --with)
@@ -3638,7 +3660,7 @@ EOF
      (:file "quill-package") (:file "quill-port") (:file "quill-keys") (:file "quill-buffer")
      (:file "quill-history") (:file "quill-render") (:file "quill-editor")
      (:file "glass-term") (:file "zero-term") (:file "zero-rfbs")
-     (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-desk")))))
+     (:file "t420-remote") (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   [[ -f $sys/src/pc-xhci.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "pc-xhci") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
@@ -3741,7 +3763,6 @@ EOF
     # glass's DM bot does its crypto on a thread of its own: the x64 image with threads
     [[ $x64 == 1 ]] && export MODUS_X64_THREADS=1
   fi
-  [[ $public == 0 || " ${wsys[*]} " != *glass-webrtc* ]] || die "kiln t420: --public has no remote control: drop glass-webrtc"
   note "t420: with ${wsys[*]}"
   [[ $peas == 1 ]] && t420_pod "$out" "$sys" "$wdir" "$modus" "$vessel"
 
@@ -3845,7 +3866,7 @@ FACES
     echo '(let ((n 0)) (flet ((warm (chars size font) (dotimes (i (length chars)) (let ((gid (scribe:font-glyph-index font (char-code (char chars i))))) (dotimes (q 4) (glass::%glyph-entry font gid size q) (incf n)))))) (let ((ascii (make-string 95))) (dotimes (i 95) (setf (char ascii i) (code-char (+ 32 i)))) (dolist (sz (list 12 13 14 16 17)) (warm ascii sz (glass:default-font))) (dolist (sz (list 12 13 14 16 17 22)) (warm ascii sz (glass:default-font t))) (warm "0123456789:" 40 (glass:default-font)) (warm ascii 14 *kiln-mono-font*))) n)'
     # (--x64: the desk finds its files on the disk, vessel src/pc-files.lisp)
     [[ $x64 == 1 ]] || echo "(progn (setq *t4-log-lba* $log_lba *t4-cmd-lba* $((log_lba + 2560))) :log-lba)"
-    [[ $public == 0 ]] || echo '(progn (setq *t4-remote-control* nil *t4-ntp-server* nil *t4-log-udp* nil *kiln-time-zone* 0) :public)'
+    [[ $public == 0 ]] || echo '(progn (setq *t4-remote-control* nil *t4-remote-default* nil *t4-remote-on* nil *t4-ntp-server* nil *t4-log-udp* nil *kiln-time-zone* 0) :public)'
     [[ -z $wifi_fw || $x64 == 1 ]] || echo "(progn (setq *t4i-fw-lba* $((log_lba + 4096)) *t4i-fw-bytes* $(stat -c %s "$wifi_fw")) :wifi-firmware)"
     echo '(progn (glass.desk:make-desk (glass:make-framebuffer 64 48)) (setq modus-int::*core-restart-hook* (quote kiln-t420-main)) :desk)'
     # EVERYTHING NATIVE BEFORE THE SAVE: the tier translates a function at its first call,
@@ -3913,7 +3934,8 @@ PY
     # Nothing is outside the filesystem
     (cd "$modus" && SPARE_MB=40 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" 768000 > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
-    t420_card "$out_img" "$card" "$public" "$wifi_fw" || die "kiln t420: writing CONFIG.TXT and PEAS failed"
+    t420_card "$out_img" "$card" "$public" "$wifi_fw" \
+      "$([[ " ${wsys[*]} " == *glass-webrtc* ]] && echo 1 || echo 0)" "$remote_page" || die "kiln t420: writing CONFIG.TXT and PEAS failed"
     [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
     return 0

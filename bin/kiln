@@ -3351,7 +3351,7 @@ cmd_t420() {
   # 16 KB pieces each checked against an FNV-1a manifest), set the core's restart hook to the
   # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
-  local out_img="" workspace=0 port=8099 keep=0 log_lba="" x64=0 wifi_fw="" peas=0
+  local out_img="" workspace=0 port=8099 keep=0 log_lba="" x64=0 wifi_fw="" peas=0 public=0
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
   # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
   local -a withs=(conch fs-fat warren) podlast=()
@@ -3366,12 +3366,13 @@ cmd_t420() {
       --log-lba) log_lba=${val:?--log-lba=SECTOR} ;;
       --x64) x64=1 ;;
       --peas) peas=1 ;;
+      --public) public=1 ;;
       --wifi-firmware) wifi_fw=${val:?--wifi-firmware=FILE} ;;
       --with) withs+=("${val:?--with=SYSTEM}") ;;
       -h|--help)
         cat >&2 <<'USAGE'
 kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64] [--with=SYSTEM]
-          [--wifi-firmware=FILE] [--peas]
+          [--wifi-firmware=FILE] [--peas] [--public]
   — the desk on a PC with a BIOS (or a UEFI machine's CSM), 32-bit bare-metal modus:
     write OUT.img to a USB stick or SD card and boot it.  Built and tested on a ThinkPad T420.
 
@@ -3404,6 +3405,13 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       modus commit into $KILN_STATE/pea-writers (or KILN_PEA_WRITER names one).
                       i386 only.
 
+  --public            an image for anybody's machine: nothing controls it from outside and it
+                      names no server.  No command sectors, no log over UDP, no gateway (--with
+                      of it is refused), no time server (the CMOS clock), and no seed sector: the
+                      seed is the disk's SSH key, which everybody with the image would have, and
+                      a desk writes its log only to a disk that carries one -- so this one
+                      writes to no disk.  Its randomness is timing jitter alone: not for keys.
+
   KILN_MODUS / KILN_VESSEL name a modus / vessel checkout to build from instead.
   Takes ~10 minutes: the image build (~4), the install under QEMU (~5), the disk.
   On the machine: the desk comes up ~30 s after the BIOS hands over; its Terminal window
@@ -3421,6 +3429,7 @@ USAGE
   done
   [[ -n $out_img ]] || die "kiln t420: --sd-image=OUT.img is required (try --help)"
   [[ -z $wifi_fw || -f $wifi_fw ]] || die "kiln t420: no WiFi firmware file $wifi_fw"
+  [[ $public == 0 || -z $wifi_fw ]] || die "kiln t420: --public ships no firmware: drop --wifi-firmware"
   out_img=$(realpath -m "$out_img")
   local -a miss=(); local c
   have_sbcl || miss+=("sbcl")
@@ -3680,6 +3689,7 @@ EOF
     # glass's DM bot does its crypto on a thread of its own: the x64 image with threads
     [[ $x64 == 1 ]] && export MODUS_X64_THREADS=1
   fi
+  [[ $public == 0 || " ${wsys[*]} " != *glass-webrtc* ]] || die "kiln t420: --public has no remote control: drop glass-webrtc"
   note "t420: with ${wsys[*]}"
   [[ $peas == 1 ]] && t420_pod "$out" "$sys" "$wdir" "$modus" "$vessel"
 
@@ -3782,6 +3792,7 @@ FACES
     # glass caches a glyph at (glass/text.lisp %GLYPH-ENTRY), and the cache ships in the core.
     echo '(let ((n 0)) (flet ((warm (chars size font) (dotimes (i (length chars)) (let ((gid (scribe:font-glyph-index font (char-code (char chars i))))) (dotimes (q 4) (glass::%glyph-entry font gid size q) (incf n)))))) (let ((ascii (make-string 95))) (dotimes (i 95) (setf (char ascii i) (code-char (+ 32 i)))) (dolist (sz (list 12 13 14 16 17)) (warm ascii sz (glass:default-font))) (dolist (sz (list 12 13 14 16 17 22)) (warm ascii sz (glass:default-font t))) (warm "0123456789:" 40 (glass:default-font)) (warm ascii 14 *kiln-mono-font*))) n)'
     echo "(progn (setq *t4-log-lba* $log_lba *t4-cmd-lba* $((log_lba + 2560))) :log-lba)"
+    [[ $public == 0 ]] || echo '(progn (setq *t4-remote-control* nil *t4-ntp-server* nil *t4-log-udp* nil) :public)'
     [[ -z $wifi_fw ]] || echo "(progn (setq *t4i-fw-lba* $((log_lba + 4096)) *t4i-fw-bytes* $(stat -c %s "$wifi_fw")) :wifi-firmware)"
     echo '(progn (glass.desk:make-desk (glass:make-framebuffer 64 48)) (setq modus-int::*core-restart-hook* (quote kiln-t420-main)) :desk)'
     # EVERYTHING NATIVE BEFORE THE SAVE: the tier translates a function at its first call,
@@ -3844,12 +3855,12 @@ PY
       die "kiln t420: a library installed only partly ($(grep -a -A2 'install-tarball: INCOMPLETE' "$out/core-serial.log" | grep -a -o 'system=[^ ]*' | tr '\n' ' ')-- see $out/core-serial.log); no disk written"
     fi
     [[ $peas != 1 ]] || t420_pod_report "$out/core-serial.log"
-    # THE DISK: GPT, the EFI System Partition (120 MB, more for a big core) with BOOTX64.EFI and
-    # CORE.BIN, then the log region (4096 sectors at --log-lba), which must start past the
+    # THE DISK: GPT, the EFI System Partition (120 MB, more for a big core) with BOOTX64.EFI,
+    # MODUS.EFI and CORE.BIN, then the log region (4096 sectors at --log-lba), which must start past the
     # partition: uefi-disk.sh says so when it would not
     (cd "$modus" && sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" "$(t420_disk_sectors $log_lba "$wifi_fw")" "$log_lba" > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
-    t420_seed "$out_img" $((log_lba + 4032))
+    [[ $public == 1 ]] || t420_seed "$out_img" $((log_lba + 4032))
     t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
     [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
@@ -3880,7 +3891,7 @@ PY
   (( bin_sec < log_lba )) || die "kiln t420: MODUS.BIN reaches sector $bin_sec, over the log at $log_lba (--log-lba)"
   (cd "$modus" && sh scripts/pcboot.sh "$out_img" "$out/modus-desk.bin" --sectors "$(t420_disk_sectors $log_lba "$wifi_fw")" > "$out/disk.log" 2>&1) \
     || die "kiln t420: writing the disk failed (see $out/disk.log)"
-  t420_seed "$out_img" $((log_lba + 4032))
+  [[ $public == 1 ]] || t420_seed "$out_img" $((log_lba + 4032))
   t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
   [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}
   note "t420: $out_img ($(du -h "$out_img" | cut -f1)) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"

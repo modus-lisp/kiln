@@ -3224,6 +3224,11 @@ EOF
 
 # The web page the link opens
 $([[ -n $page ]] || printf '#')remote-page = ${page:-https://}
+
+# A TURN server, for when the two ends cannot reach each other directly (a phone, mostly):
+# the server, a user and a password. They go in the link. The owner can also send the desk
+# "turn host:port user password" as a message.
+#remote-turn = turn:host:port user password
 EOF
     sed -i 's/$/\r/' "$cfg"
   fi

@@ -3932,7 +3932,7 @@ PY
     # THE DISK: GPT and one partition, FAT32, over all of it (375 MB, more for a big core): the loader,
     # MODUS.EFI and CORE.BIN, CONFIG.TXT and PEAS/, and the files the desk writes (t420_card).
     # Nothing is outside the filesystem
-    (cd "$modus" && SPARE_MB=40 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" 768000 > "$out/disk.log" 2>&1) \
+    (cd "$modus" && SPARE_MB=24 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" 768000 > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
     t420_card "$out_img" "$card" "$public" "$wifi_fw" \
       "$([[ " ${wsys[*]} " == *glass-webrtc* ]] && echo 1 || echo 0)" "$remote_page" || die "kiln t420: writing CONFIG.TXT and PEAS failed"

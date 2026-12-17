@@ -13,7 +13,7 @@ chord           master           767e8a913b041e3af7d4724792b46bbf3a2a7026
 cl-consensus    master           b077059ae972a92fe3ae51f5fc8fa00816755e52
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
 cl-nostr        master           ef17e8dc34de255e74662115a9aa5d73b0c58639
-cl-sev-snp      main             81d3ce963771a0865ec6f41fe2b3d335090f98f4
+cl-sev-snp      main             a17c5db659aaf64d4880cf034651f69436f3a936
 cl-smb          main             6f53fa28cb8b5b2f7606f7a3b88458bd8f8d0478
 cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0
 cl-transport    master           19394b9ca11c128812ab45631c9e82eec31117b9

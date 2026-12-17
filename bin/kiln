@@ -3174,9 +3174,24 @@ with open(img, 'r+b') as f:
 EOF
 }
 
-# t420_card IMG DIR: CONFIG.TXT and PEAS/ on IMG's EFI partition (vessel src/pc-files.lisp)
+# t420_card IMG DIR PUBLIC WIFI: what a person sees on IMG's partition beside the desk itself (vessel
+# src/pc-files.lisp): CONFIG.TXT, PEAS/, WIFI.BIN (the firmware), and unless PUBLIC the files the
+# desk writes, at their full size and each in one run -- it overwrites them in place and never
+# touches the filesystem: LOG.TXT, SEED.BIN (t420_seed's sector) and COMMAND.BIN (the rig's channel)
 t420_card() {
-  local at="$1@@1048576" dir=$2 cfg f; cfg=$(mktemp)
+  local at="$1@@1048576" dir=$2 public=$3 wifi=$4 cfg f w; cfg=$(mktemp)
+  if [[ $public != 1 ]]; then
+    w=$(mktemp -d)
+    python3 - "$w" <<'PY' && mcopy -i "$at" "$w/LOG.TXT" "$w/SEED.BIN" "$w/COMMAND.BIN" ::/ || { rm -rf "$w" "$cfg"; return 1; }
+import os, sys
+w = sys.argv[1]
+open(w + '/LOG.TXT', 'wb').write((b'T4LOG %010d bytes, 0 writes: the desk has not started yet' % 0).ljust(511) + b'\n' * (2560 * 512 - 511))
+open(w + '/SEED.BIN', 'wb').write((b'T4SEED\0\0' + os.urandom(96)).ljust(512, b'\0'))
+open(w + '/COMMAND.BIN', 'wb').write(bytes(8192))
+PY
+    rm -rf "$w"
+  fi
+  [[ -z $wifi ]] || mcopy -i "$at" "$wifi" ::/WIFI.BIN || { rm -f "$cfg"; return 1; }
   if [[ -n $dir && -f $dir/CONFIG.TXT ]]; then cp "$dir/CONFIG.TXT" "$cfg"; else
     cat > "$cfg" <<'EOF'
 # Settings for the modus desk, read when it starts.
@@ -3413,8 +3428,8 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       during the build (default 8099; QEMU's user network, nothing else sees it)
   --keep              keep the build directory ($KILN_STATE/t420)
   --log-lba=SECTOR    where the desk's log (4096 sectors, the command sectors 2560 in) goes
-                      (default 262144, 128 MB in: MODUS.BIN must end before it; with --x64
-                      760000, 371 MB in, past the EFI partition and the core in it)
+                      (default 262144, 128 MB in: MODUS.BIN must end before it).  --x64 has no
+                      such sectors: its log is LOG.TXT on the disk's partition
   --x64               64-bit modus booted by UEFI instead: a GPT disk whose EFI System
                       Partition holds the image (BOOTX64.EFI) and the saved core (CORE.BIN).
                       No BIOS on the machine, so the desk drives its boot disk itself
@@ -3425,7 +3440,7 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       and warren, the Files window over it.
   --wifi-firmware=FILE  the Intel 6205's firmware (iwlwifi-6000g2a-6.ucode from linux-firmware,
                       not shipped here), written raw just past the log region; the core is
-                      told where, for vessel src/t420-wifi.lisp's (T4I-UP)
+                      told where, for vessel src/t420-wifi.lisp's (T4I-UP).  --x64: WIFI.BIN
   --peas              install the desk and its libraries as a pod of peas (modus lib/pea.lisp):
                       one pea per library, each with the bytecode a hosted i386 modus CLI
                       of the same modus compiled it to, which the image replays instead of
@@ -3441,9 +3456,9 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       any computer afterwards (vessel src/pc-files.lisp)
   --public            an image for anybody's machine: nothing controls it from outside and it
                       names no server (the card's CONFIG.TXT can).  No command sectors, no log over UDP, no gateway (--with
-                      of it is refused), no time server (the CMOS clock), and no seed sector: the
+                      of it is refused), no time server (the CMOS clock), and no SEED.BIN: the
                       seed is the disk's SSH key, which everybody with the image would have, and
-                      a desk writes its log only to a disk that carries one -- so this one
+                      a desk writes its log only to a disk that has one -- so this one
                       writes to no disk.  Its randomness is timing jitter alone: not for keys.
 
   KILN_MODUS / KILN_VESSEL name a modus / vessel checkout to build from instead.
@@ -3485,7 +3500,7 @@ USAGE
   fi
   # the x64 core is a few hundred MB on the ESP, before the log
   if [[ -z $log_lba ]]; then
-    if [[ $x64 == 1 ]]; then log_lba=760000; else log_lba=262144; fi
+    log_lba=262144
   fi
   local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel} r
   [[ -f $modus/mvm/build-i386-cl-repl.lisp ]] || die "kiln t420: no modus checkout at $modus"
@@ -3828,9 +3843,10 @@ FACES
     # the Clock's digits at 40; the VT Terminal's Liberation Mono at 14) are rasterized here at each of the four quarter-pixel positions
     # glass caches a glyph at (glass/text.lisp %GLYPH-ENTRY), and the cache ships in the core.
     echo '(let ((n 0)) (flet ((warm (chars size font) (dotimes (i (length chars)) (let ((gid (scribe:font-glyph-index font (char-code (char chars i))))) (dotimes (q 4) (glass::%glyph-entry font gid size q) (incf n)))))) (let ((ascii (make-string 95))) (dotimes (i 95) (setf (char ascii i) (code-char (+ 32 i)))) (dolist (sz (list 12 13 14 16 17)) (warm ascii sz (glass:default-font))) (dolist (sz (list 12 13 14 16 17 22)) (warm ascii sz (glass:default-font t))) (warm "0123456789:" 40 (glass:default-font)) (warm ascii 14 *kiln-mono-font*))) n)'
-    echo "(progn (setq *t4-log-lba* $log_lba *t4-cmd-lba* $((log_lba + 2560))) :log-lba)"
+    # (--x64: the desk finds its files on the disk, vessel src/pc-files.lisp)
+    [[ $x64 == 1 ]] || echo "(progn (setq *t4-log-lba* $log_lba *t4-cmd-lba* $((log_lba + 2560))) :log-lba)"
     [[ $public == 0 ]] || echo '(progn (setq *t4-remote-control* nil *t4-ntp-server* nil *t4-log-udp* nil *kiln-time-zone* 0) :public)'
-    [[ -z $wifi_fw ]] || echo "(progn (setq *t4i-fw-lba* $((log_lba + 4096)) *t4i-fw-bytes* $(stat -c %s "$wifi_fw")) :wifi-firmware)"
+    [[ -z $wifi_fw || $x64 == 1 ]] || echo "(progn (setq *t4i-fw-lba* $((log_lba + 4096)) *t4i-fw-bytes* $(stat -c %s "$wifi_fw")) :wifi-firmware)"
     echo '(progn (glass.desk:make-desk (glass:make-framebuffer 64 48)) (setq modus-int::*core-restart-hook* (quote kiln-t420-main)) :desk)'
     # EVERYTHING NATIVE BEFORE THE SAVE: the tier translates a function at its first call,
     # so whatever the install did not call -- the Terminal, each Settings pane, the players --
@@ -3892,14 +3908,12 @@ PY
       die "kiln t420: a library installed only partly ($(grep -a -A2 'install-tarball: INCOMPLETE' "$out/core-serial.log" | grep -a -o 'system=[^ ]*' | tr '\n' ' ')-- see $out/core-serial.log); no disk written"
     fi
     [[ $peas != 1 ]] || t420_pod_report "$out/core-serial.log"
-    # THE DISK: GPT, the EFI System Partition (120 MB, more for a big core) with BOOTX64.EFI,
-    # MODUS.EFI and CORE.BIN, then the log region (4096 sectors at --log-lba), which must start past the
-    # partition: uefi-disk.sh says so when it would not
-    (cd "$modus" && SPARE_MB=64 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" "$(t420_disk_sectors $log_lba "$wifi_fw")" "$log_lba" > "$out/disk.log" 2>&1) \
+    # THE DISK: GPT and one partition, FAT32, over all of it (375 MB, more for a big core): the loader,
+    # MODUS.EFI and CORE.BIN, CONFIG.TXT and PEAS/, and the files the desk writes (t420_card).
+    # Nothing is outside the filesystem
+    (cd "$modus" && SPARE_MB=40 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" 768000 > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
-    t420_card "$out_img" "$card" || die "kiln t420: writing CONFIG.TXT and PEAS failed"
-    [[ $public == 1 ]] || t420_seed "$out_img" $((log_lba + 4032))
-    t420_wifi_firmware "$out_img" "$wifi_fw" $((log_lba + 4096))
+    t420_card "$out_img" "$card" "$public" "$wifi_fw" || die "kiln t420: writing CONFIG.TXT and PEAS failed"
     [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
     return 0

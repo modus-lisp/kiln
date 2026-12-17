@@ -3379,7 +3379,9 @@ t420_pod() {
 (load "$ROOT/boot/pea-write.lisp")
 EOF
   note "t420: writing the desk's pod ($(grep -c '^ ("' "$pd/plan.lisp") peas; those in $KILN_STATE/peas that hold are reused)"
-  MODUS_FASL_DIR="$pd/fasl" MODUS_PEA_DIR="$pd/unpack" "$writer" --non-interactive --load "$pd/run.lisp" > "$pd/write.log" 2>&1 \
+  # The writer holds every pea it replays; a pod with Lem in it outgrows the default heap
+  MODUS_FASL_DIR="$pd/fasl" MODUS_PEA_DIR="$pd/unpack" "$writer" --dynamic-space-size "${KILN_PEA_WRITER_HEAP:-4096}" \
+    --non-interactive --load "$pd/run.lisp" > "$pd/write.log" 2>&1 \
     && [[ -s $out/t420-desk.pod ]] || die "kiln t420: writing the pod failed (see $pd/write.log)"
   note "t420: $(grep -a '^POD' "$pd/write.log" | sed "s|$out/||")"
   t420_pieces "$out" pod "$out/t420-desk.pod"

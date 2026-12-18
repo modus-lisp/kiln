@@ -3820,7 +3820,9 @@ EOF
       # the pod checked and vouched for, then its octets dropped: the members install out of the
       # pod one at a time, and the heap under QEMU (two 264 MB semispaces) is not the desk's
       echo "(progn (defvar *kz-pod* nil) (setq *kz-pod* (pod-vouched *kz-tar* \"$(sha256sum "$out/t420-desk.pod" | cut -c1-64)\")) (setq *kz-tar* nil) :vouched)"
-      echo "(let ((t0 (get-internal-real-time)) (r (pod-install-in-memory (shiftf *kz-pod* nil)))) (list :pod (mapcar (lambda (m) (list (getf m :name) (getf m :layer-files))) r) :ms (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second)))"
+      # every error signalled inside is printed (POD-SIGNALLED): one that escapes is lost, the bare
+      # REPL evaluating the form again, *KZ-POD* now NIL ("pea: truncated (magic at octet 0)")
+      echo "(let ((t0 (get-internal-real-time)) (r (handler-bind ((error (lambda (e) (format t \"~&POD-SIGNALLED ~a: ~a~%\" (type-of e) e)))) (pod-install-in-memory (shiftf *kz-pod* nil))))) (list :pod (mapcar (lambda (m) (list (getf m :name) (getf m :layer-files))) r) :ms (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second)))"
     else
     echo '(modus-int::install-tarball-from-bytes *kz-tar*)'
     fi
@@ -3932,7 +3934,7 @@ PY
     # the pod's install returns (:POD ...); an error there (heap exhausted, a pea that did not
     # load) leaves the desk without its libraries, though the desk itself comes up
     [[ $peas != 1 ]] || grep -aq '^(:POD (' "$out/core-serial.log" \
-      || die "kiln t420: the pod did not install ($(grep -a -m1 '^ERROR' "$out/core-serial.log") -- see $out/core-serial.log); no disk written"
+      || die "kiln t420: the pod did not install ($(grep -a -m1 '^ERROR' "$out/core-serial.log"); last signalled: $(grep -a '^POD-SIGNALLED' "$out/core-serial.log" | tail -1) -- see $out/core-serial.log); no disk written"
     # a library that did not read is a desk missing half of what it was built with: no disk
     if grep -aq 'install-tarball: INCOMPLETE' "$out/core-serial.log"; then
       die "kiln t420: a library installed only partly ($(grep -a -A2 'install-tarball: INCOMPLETE' "$out/core-serial.log" | grep -a -o 'system=[^ ]*' | tr '\n' ' ')-- see $out/core-serial.log); no disk written"
@@ -3960,7 +3962,7 @@ PY
   grep -aq ':DESK' "$out/core-serial.log" \
     || die "kiln t420: the install did not reach the desk (see $out/core-serial.log); no disk written"
   [[ $peas != 1 ]] || grep -aq '^(:POD (' "$out/core-serial.log" \
-    || die "kiln t420: the pod did not install ($(grep -a -m1 '^ERROR' "$out/core-serial.log") -- see $out/core-serial.log); no disk written"
+    || die "kiln t420: the pod did not install ($(grep -a -m1 '^ERROR' "$out/core-serial.log"); last signalled: $(grep -a '^POD-SIGNALLED' "$out/core-serial.log" | tail -1) -- see $out/core-serial.log); no disk written"
   [[ $peas != 1 ]] || t420_pod_report "$out/core-serial.log"
   # a library that did not read is a desk missing half of what it was built with: no disk
   if grep -aq 'install-tarball: INCOMPLETE' "$out/core-serial.log"; then

@@ -25,14 +25,15 @@ folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-fat          main             e934e81a0d707790409d3e81be238e4f13402feb
 gesso           master           a8d3c1fb0148f51ca2c2885463aca35556ad8d7d
 glass           master           09068f9cba61a73eec85f5f0514aec065f0f2f49
-glass-apps      master           78682b2678f405baec59d13988045f9681cdeb3a
+glass-apps      master           11b7be6667b185f3ee47d91acc4153c82d2a30c5
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
 glass-webrtc    master           3429e0159c3ced5de33759013ad66d49b8fb4ea8
 illatio         main             ac0a9f99c68459506b8749f87325e2594a816611
 json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           81d9874ffe0b68941f829171c181e8d0d056238d
 mill            master           fc68d84c3e37cf35efbced92f28d9f898893d561
-modus           main             43eae2102bf447251289ba7a7f4111d097451763
+modus           main             8fa224c2d929cfbb09dc63502383de662c64af95
+modus-swank     main             fc38db545a310683b7b5ff1d7f4963bd2eb44c11
 natrium         master           3e2475426afe6a67ccd9e71ea880e791a9e37fb2
 operandi        main             e7b8e326fd0a30cf8b32495dc4d71011760356f0
 operandi-gui    operandi-on-ios  432ceb6bc8bdfc64f3d123fa1f806ab5d50cd041
@@ -51,7 +52,7 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             0816cb7df26ff9a965170627a80a2f6cdb85e64c
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             642c2e992be606d2141742ae1603e64b5e1403b6
+vessel          main             8dc1d65781e8709823894ab25ae2595f75e7e7e4
 warp            master           92b31bd75990694aaab82d03ca02b78a3069fb8e
 warren          master           761843c54440462beedc6d8339f95e57d5455a9e
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

@@ -8,9 +8,21 @@ For every NAME and, transitively, every system in its .asd's :depends-on:
   * a modus-lisp repo (a sibling checkout under --root that has NAME.asd) is
     archived with `git archive` at the commit repos.lock pins (HEAD if unlocked),
     so the bytes follow from the commit;
+  * otherwise a repo some workspace repo names in its sources.lock (NAME URL COMMIT:
+    another project's git repo, e.g. glass-apps' Lem) is fetched into a cache
+    ($KILN_SOURCES, default ~/.cache/kiln/sources) and archived at that commit;
   * otherwise a Quicklisp release is looked up by system name in the --archives
     directories (~/quicklisp/dists/*/archives *.tgz, or a directory of *.tar such
-    as modus/test/ladder/tars) and gunzipped to a plain .tar;
+    as modus/test/ladder/tars) and gunzipped to a plain .tar -- or, when Quicklisp
+    INSTALLED the release with files its archive lacks (cl-unicode's tables, made at
+    its first build), that installed tree is archived instead;
+  * otherwise a system the Quicklisp dist's own index names (systems.txt,
+    releases.txt: trivia.level0 is in the trivia release) whose release Quicklisp
+    has INSTALLED is archived from its tree.  Nothing is installed to resolve a
+    name -- the .asd reading here is tolerant and also names what other Lisps'
+    #+ branches load (usocket's iolib) -- except the systems a sources.lock lists
+    as NAME quicklisp: those are ql:quickload'ed first, once, which installs
+    them and their Quicklisp dependencies as Quicklisp itself resolves them;
   * anything else is UNRESOLVED and listed (fatal with --strict).
 
 Writes DIR/<name>.tar for each resolved system, named by the system name a
@@ -124,6 +136,103 @@ def find_archive(dirs, name):
     cands.sort(key=lambda p: (not p.endswith(".tar"), p))
     return cands[0] if cands else None
 
+# ---- another project's git repo, named in a workspace repo's sources.lock ----------------
+
+def read_sources(root):
+    """From every ROOT/*/sources.lock: NAME -> dict(url, commit, by) for its git lines
+    (NAME URL COMMIT; the first naming wins), and the names of its Quicklisp lines
+    (NAME quicklisp)."""
+    src, ql = {}, []
+    for f in sorted(glob.glob(os.path.join(root, "*", "sources.lock"))):
+        for line in open(f):
+            line = line.split("#")[0].split()
+            if len(line) == 2 and line[1] == "quicklisp":
+                if line[0] not in ql: ql.append(line[0])
+            elif len(line) >= 3:
+                src.setdefault(line[0], dict(url=line[1], commit=line[2],
+                                             by=os.path.basename(os.path.dirname(f))))
+    return src, ql
+
+def source_repo(name, s):
+    """A bare cache repo holding S's commit (fetched once): its path."""
+    cache = os.environ.get("KILN_SOURCES", os.path.expanduser("~/.cache/kiln/sources"))
+    repo = os.path.join(cache, name + ".git")
+    if not os.path.isdir(repo):
+        os.makedirs(cache, exist_ok=True)
+        subprocess.check_call(["git", "init", "-q", "--bare", repo])
+    def have():
+        return subprocess.run(["git", "-C", repo, "cat-file", "-e", s["commit"] + "^{commit}"],
+                              capture_output=True).returncode == 0
+    if not have():
+        # the one commit, shallow; a server that will not hand out a commit by name gets a full fetch
+        if subprocess.run(["git", "-C", repo, "fetch", "-q", "--depth", "1", s["url"], s["commit"]]).returncode != 0 or not have():
+            subprocess.check_call(["git", "-C", repo, "fetch", "-q", s["url"], "+refs/heads/*:refs/heads/*"])
+    if not have():
+        raise SystemExit("image-deps: %s (%s's sources.lock) has no commit %s" % (s["url"], s["by"], s["commit"]))
+    return repo
+
+# ---- Quicklisp, by its dist's index -------------------------------------------------------
+
+_ql = None
+def ql_index():
+    """system -> (dist dir, project); project -> (dist dir, url, prefix), over ~/quicklisp/dists."""
+    global _ql
+    if _ql is None:
+        systems, releases = {}, {}
+        for d in sorted(glob.glob(os.path.expanduser("~/quicklisp/dists/*"))):
+            st, rt = os.path.join(d, "systems.txt"), os.path.join(d, "releases.txt")
+            if not (os.path.isfile(st) and os.path.isfile(rt)): continue
+            for line in open(st):
+                f = line.split()
+                if len(f) >= 3 and not f[0].startswith("#"): systems.setdefault(f[2], (d, f[0]))
+            for line in open(rt):
+                f = line.split()
+                if len(f) >= 6 and not f[0].startswith("#"): releases.setdefault((d, f[0]), (f[1], f[5]))
+        _ql = (systems, releases)
+    return _ql
+
+def ql_tree(name):
+    """Where Quicklisp installs the release holding system NAME: (tree, its folder name), or None."""
+    systems, releases = ql_index()
+    if name not in systems: return None
+    d, project = systems[name]
+    if (d, project) not in releases: return None
+    url, prefix = releases[(d, project)]
+    return os.path.join(d, "software", prefix), prefix
+
+def tree_tar(tree, prefix, out):
+    """TREE as a tar under PREFIX/, the same bytes every time (sorted, no times or owners)."""
+    with tarfile.open(out, "w", format=tarfile.USTAR_FORMAT) as tf:
+        for dp, dns, fns in os.walk(tree):
+            dns.sort()
+            for fn in sorted(fns):
+                p = os.path.join(dp, fn)
+                ti = tf.gettarinfo(p, arcname=os.path.join(prefix, os.path.relpath(p, tree)))
+                ti.mtime = 0; ti.uid = ti.gid = 0; ti.uname = ti.gname = ""
+                with open(p, "rb") as f: tf.addfile(ti, f)
+
+def tree_has_more(tree, arc):
+    """Whether the installed TREE holds files the release archive ARC does not."""
+    with tarfile.open(arc) as tf:
+        inarc = {m.name.split("/", 1)[1] for m in tf.getmembers() if m.isfile() and "/" in m.name}
+    for dp, dns, fns in os.walk(tree):
+        for fn in fns:
+            if os.path.relpath(os.path.join(dp, fn), tree) not in inarc: return True
+    return False
+
+def ql_install(names):
+    """Have Quicklisp install NAMES (sources.lock's quicklisp lines) whose releases it has not:
+    download, unpack, their dependencies, and a first build, which some releases need to make
+    files (cl-unicode's tables).  One SBCL for all of them."""
+    want = [n for n in names if ql_tree(n) and not os.path.isdir(ql_tree(n)[0])]
+    if not want: return
+    print("image-deps: Quicklisp installs %s" % " ".join(want), file=sys.stderr)
+    setup = os.path.expanduser("~/quicklisp/setup.lisp")
+    subprocess.run([os.environ.get("KILN_SBCL", "sbcl"), "--non-interactive", "--load", setup,
+                    "--eval", "(dolist (s '(%s)) (ignore-errors (ql:quickload s :silent t)))"
+                              % " ".join('"%s"' % n for n in want)],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
 def asd_from_tar(path, name):
     with tarfile.open(path) as tf:
         for m in tf.getmembers():
@@ -139,6 +248,9 @@ def main():
     a = ap.parse_args()
     archives = a.archives + glob.glob(os.path.expanduser("~/quicklisp/dists/*/archives"))
     pins = read_lock(a.lock); os.makedirs(a.out, exist_ok=True)
+    sources, ql_wanted = read_sources(a.root)
+    for n, src in sources.items(): pins.setdefault(n, src["commit"])   # a checkout of one, too
+    ql_install(ql_wanted)
     order, info, unresolved, seen, asds = [], {}, [], set(), {}
     def visit(name, via):
         # A SUB-SYSTEM (seal/http) lives in its base's repo and .asd: resolve the
@@ -198,17 +310,33 @@ def main():
             strip_media(tar)
             asd = open(os.path.join(repo, name + ".asd")).read()
             info[name] = dict(source="modus-lisp/" + os.path.basename(repo), commit=commit, note=note)
+        elif name in sources:
+            src = sources[name]; cache = source_repo(name, src)
+            tar = os.path.join(a.out, name + ".tar")
+            with open(tar, "wb") as f:
+                subprocess.check_call(["git", "-C", cache, "archive", "--format=tar", "--prefix=%s/" % name, src["commit"]], stdout=f)
+            strip_media(tar)
+            asd = subprocess.check_output(["git", "-C", cache, "show", "%s:%s.asd" % (src["commit"], name)]).decode("utf-8", "replace")
+            info[name] = dict(source=src["url"], commit=src["commit"], note="sources.lock of " + src["by"])
         else:
             arc = find_archive(archives, name)
-            if not arc:
-                unresolved.append(dict(name=name, needed_by=via)); return
+            tree = ql_tree(name)
             tar = os.path.join(a.out, name + ".tar")
-            if arc.endswith(".tar"):
-                with open(arc, "rb") as s, open(tar, "wb") as d: d.write(s.read())
+            if arc and tree and os.path.isdir(tree[0]) and not arc.endswith(".tar") and tree_has_more(tree[0], arc):
+                tree_tar(tree[0], tree[1], tar)
+                info[name] = dict(source=tree[1], commit=None, note="Quicklisp's installed tree: files its archive lacks")
+            elif arc:
+                if arc.endswith(".tar"):
+                    with open(arc, "rb") as s, open(tar, "wb") as d: d.write(s.read())
+                else:
+                    with gzip.open(arc, "rb") as s, open(tar, "wb") as d: d.write(s.read())
+                info[name] = dict(source=os.path.basename(arc), commit=None)
+            elif tree and os.path.isdir(tree[0]):
+                tree_tar(tree[0], tree[1], tar)
+                info[name] = dict(source=tree[1], commit=None, note="Quicklisp's installed tree")
             else:
-                with gzip.open(arc, "rb") as s, open(tar, "wb") as d: d.write(s.read())
+                unresolved.append(dict(name=name, needed_by=via)); return
             asd = asd_from_tar(tar, name)
-            info[name] = dict(source=os.path.basename(arc), commit=None)
         asds[name] = asd
         return True
     for n in a.names: visit(n, None)

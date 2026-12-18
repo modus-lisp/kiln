@@ -32,7 +32,7 @@ BUILTIN = {"sb-bsd-sockets", "sb-posix", "sb-rotate-byte", "sb-concurrency", "sb
 
 # The board's installer holds a whole tarball in its heap, so a repo's fonts and pictures
 # (glass ships 3 MB of TTFs) exhaust it before one source file loads.  None of them is source.
-MEDIA = (".ttf", ".otf", ".woff", ".woff2", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp",
+MEDIA = (".ttf", ".ttc", ".otf", ".woff", ".woff2", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp",
          ".wav", ".mp3", ".ogg", ".opus", ".flac", ".mp4", ".webm", ".mkv", ".pdf")
 
 def strip_media(tar):

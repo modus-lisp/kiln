@@ -10,7 +10,9 @@ For every NAME and, transitively, every system in its .asd's :depends-on:
     so the bytes follow from the commit;
   * otherwise a repo some workspace repo names in its sources.lock (NAME URL COMMIT:
     another project's git repo, e.g. glass-apps' Lem) is fetched into a cache
-    ($KILN_SOURCES, default ~/.cache/kiln/sources) and archived at that commit;
+    ($KILN_SOURCES, default ~/.cache/kiln/sources) and archived at that commit --
+    or, when the line ends in a PATH (NAME URL COMMIT PATH: Lem's modes live in
+    extensions/*/), the directory at PATH, which holds NAME.asd;
   * otherwise a Quicklisp release is looked up by system name in the --archives
     directories (~/quicklisp/dists/*/archives *.tgz, or a directory of *.tar such
     as modus/test/ladder/tars) and gunzipped to a plain .tar -- or, when Quicklisp
@@ -150,13 +152,15 @@ def read_sources(root):
                 if line[0] not in ql: ql.append(line[0])
             elif len(line) >= 3:
                 src.setdefault(line[0], dict(url=line[1], commit=line[2],
+                                             path=line[3].strip("/") if len(line) >= 4 else "",
                                              by=os.path.basename(os.path.dirname(f))))
     return src, ql
 
 def source_repo(name, s):
-    """A bare cache repo holding S's commit (fetched once): its path."""
+    """A bare cache repo holding S's commit (fetched once): its path.  One per repository,
+    named by the URL's last part, so the systems in one repository's subdirectories share it."""
     cache = os.environ.get("KILN_SOURCES", os.path.expanduser("~/.cache/kiln/sources"))
-    repo = os.path.join(cache, name + ".git")
+    repo = os.path.join(cache, re.sub(r"\.git$", "", s["url"].rstrip("/").split("/")[-1]) + ".git")
     if not os.path.isdir(repo):
         os.makedirs(cache, exist_ok=True)
         subprocess.check_call(["git", "init", "-q", "--bare", repo])
@@ -312,12 +316,14 @@ def main():
             info[name] = dict(source="modus-lisp/" + os.path.basename(repo), commit=commit, note=note)
         elif name in sources:
             src = sources[name]; cache = source_repo(name, src)
+            tree = src["commit"] + (":" + src["path"] if src["path"] else "")
             tar = os.path.join(a.out, name + ".tar")
             with open(tar, "wb") as f:
-                subprocess.check_call(["git", "-C", cache, "archive", "--format=tar", "--prefix=%s/" % name, src["commit"]], stdout=f)
+                subprocess.check_call(["git", "-C", cache, "archive", "--format=tar", "--prefix=%s/" % name, tree], stdout=f)
             strip_media(tar)
-            asd = subprocess.check_output(["git", "-C", cache, "show", "%s:%s.asd" % (src["commit"], name)]).decode("utf-8", "replace")
-            info[name] = dict(source=src["url"], commit=src["commit"], note="sources.lock of " + src["by"])
+            asd = subprocess.check_output(["git", "-C", cache, "show", "%s/%s.asd" % (tree, name) if src["path"] else "%s:%s.asd" % (tree, name)]).decode("utf-8", "replace")
+            info[name] = dict(source=src["url"] + ("/" + src["path"] if src["path"] else ""), commit=src["commit"],
+                              note="sources.lock of " + src["by"])
         else:
             arc = find_archive(archives, name)
             tree = ql_tree(name)

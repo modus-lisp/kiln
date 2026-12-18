@@ -3916,9 +3916,11 @@ PY
   # carries its code area: the install is faster native, and the bare i386 interpreter has
   # a bignum fault on this workload (FNV over the pieces) that the native code does not.
   if [[ $x64 == 1 ]]; then
+    # 3 GB: the heap starts at 0x50000000, so 2 GB left two 265 MB semispaces, and the desk with Lem
+    # in it ran out installing (a T420's are ~880 MB)
     # the core is RAM the image saved itself into (SAVE-AND-DIE, the last form), read out over
     # QMP; it boots from the ESP as \CORE.BIN
-    if ! (cd "$modus" && CORE_FORMS="$out/forms.txt" CORE_LOG="$out/core-serial.log" QEMU_MEM=2048 QEMU_CPU=SandyBridge CORE_BASE=0x38000000 \
+    if ! (cd "$modus" && CORE_FORMS="$out/forms.txt" CORE_LOG="$out/core-serial.log" QEMU_MEM="${KILN_INSTALL_MEM:-3072}" QEMU_CPU=SandyBridge CORE_BASE=0x38000000 \
             QEMU_EXTRA="${KILN_QEMU_ACCEL:+$KILN_QEMU_ACCEL }-device e1000,netdev=n0 -netdev user,id=n0" \
             python3 scripts/uefi-core.py "$out/modus.efi" "$out/modus-desk.core" > "$out/core.log" 2>&1); then
       kill "$srv" 2>/dev/null || true

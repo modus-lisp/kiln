@@ -120,12 +120,20 @@ def read_lock(path):
     return pins
 
 def find_repo(root, name):
+    """(REPO, SUB): the checkout holding NAME.asd, and the directory in it that does ("" for its
+    top), or (None, "")."""
     d = os.path.join(root, name)
-    if os.path.isfile(os.path.join(d, name + ".asd")): return d
+    if os.path.isfile(os.path.join(d, name + ".asd")): return d, ""
     # a system named like a repo's secondary system: search sibling .asd files
     for asd in glob.glob(os.path.join(root, "*", name + ".asd")):
-        return os.path.dirname(asd)
-    return None
+        return os.path.dirname(asd), ""
+    # ... or one in a directory of its own in a repo (warp/media/warp-media.asd): that directory
+    # is the system's tarball, as a sources.lock PATH is
+    for asd in sorted(glob.glob(os.path.join(root, "*", "*", name + ".asd"))):
+        sub = os.path.dirname(asd); repo = os.path.dirname(sub)
+        if os.path.exists(os.path.join(repo, ".git")):
+            return repo, os.path.basename(sub)
+    return None, ""
 
 def find_archive(dirs, name):
     cands = []
@@ -299,7 +307,7 @@ def main():
         if name in BUILTIN: return False
         if name in fetched: return name in asds
         fetched.add(name)
-        repo = find_repo(a.root, name)
+        repo, sub = find_repo(a.root, name)
         if repo:
             head = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"]).decode().strip()
             pin = pins.get(os.path.basename(repo)); note = None
@@ -310,10 +318,11 @@ def main():
                 note = "lock pins %s, not present locally; archived HEAD" % pin; commit = head
             tar = os.path.join(a.out, name + ".tar")
             with open(tar, "wb") as f:
-                subprocess.check_call(["git", "-C", repo, "archive", "--format=tar", "--prefix=%s/" % name, commit], stdout=f)
+                subprocess.check_call(["git", "-C", repo, "archive", "--format=tar", "--prefix=%s/" % name,
+                                       commit + (":" + sub if sub else "")], stdout=f)
             strip_media(tar)
-            asd = open(os.path.join(repo, name + ".asd")).read()
-            info[name] = dict(source="modus-lisp/" + os.path.basename(repo), commit=commit, note=note)
+            asd = subprocess.check_output(["git", "-C", repo, "show", "%s:%s%s.asd" % (commit, sub + "/" if sub else "", name)]).decode("utf-8", "replace")
+            info[name] = dict(source="modus-lisp/" + os.path.basename(repo) + ("/" + sub if sub else ""), commit=commit, note=note)
         elif name in sources:
             src = sources[name]; cache = source_repo(name, src)
             tree = src["commit"] + (":" + src["path"] if src["path"] else "")

@@ -2257,6 +2257,19 @@ EOF
   (cd "$dir" && tar cf "$name.tar" "$name")
 }
 
+# board_glass_audio DIR NAME: glass/audio (the session mixer, over reed) for a board whose glass is
+# the desk's own few files -- warp's player plays into it
+board_glass_audio() {
+  local dir=$1 name=$2 gz="$1/$2"
+  mkdir -p "$gz/src"
+  cp "$KILN_ROOT/glass/src/audio.lisp" "$gz/src/audio.lisp"
+  printf '%s\n' ";;;; glass/audio on a board: the mixer, over the board's glass." \
+    "(asdf:defsystem :$name :serial t :depends-on (\"reed\")" \
+    '  :components ((:module "src" :serial t :components ((:file "audio")))))' \
+    > "$gz/$name.asd"
+  (cd "$dir" && tar cf "$name.tar" "$name")
+}
+
 # board_gateway_extras DIR PKG BOARD: the CA bundle (ca-bundle.lisp) and the client payload
 # (payload.lisp) as Lisp files in DIR, IN-PACKAGE PKG, for zero-gateway.lisp's *CA-BUNDLE* and
 # *PAYLOAD-*-B64*.  Prints the system components they make: (:file "ca-bundle") ...
@@ -3358,6 +3371,7 @@ t420_pod() {
   # writer also takes glass/text and glass/fb for the desk's glass member, which carries both.)
   local as=""
   [[ -d $wdir/t420-glass-nostr ]] && as="glass/nostr=t420-glass-nostr"
+  [[ -d $wdir/t420-glass-audio ]] && as="${as:+$as }glass/audio=t420-glass-audio"
   # the board's own systems (podlast: t420-apps, t420-gateway), after everything
   KILN_POD_AS="$as" KILN_POD_LAST="${podlast[*]}" python3 "$ROOT/boot/pea-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
     < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln t420: cannot plan the pod"
@@ -3422,6 +3436,9 @@ cmd_t420() {
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
   # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
   local -a withs=(conch fs-fat warren) podlast=()
+  # MEDIA (on unless --no-media): warp's player with cassette's and reed's decoders, and folio for
+  # Media's Documents; glass's Media window over them (t420-media, below) -- Files opens into it
+  local media=1
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
@@ -3438,10 +3455,11 @@ cmd_t420() {
       --remote-page) remote_page=${val:?--remote-page=URL} ;;
       --wifi-firmware) wifi_fw=${val:?--wifi-firmware=FILE} ;;
       --with) withs+=("${val:?--with=SYSTEM}") ;;
+      --no-media) media=0 ;;
       -h|--help)
         cat >&2 <<'USAGE'
 kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR] [--x64] [--with=SYSTEM]
-          [--wifi-firmware=FILE] [--peas] [--public] [--card=DIR] [--remote-page=URL]
+          [--wifi-firmware=FILE] [--peas] [--public] [--card=DIR] [--remote-page=URL] [--no-media]
   — the desk on a PC with a BIOS (or a UEFI machine's CSM), 32-bit bare-metal modus:
     write OUT.img to a USB stick or SD card and boot it.  Built and tested on a ThinkPad T420.
 
@@ -3462,6 +3480,9 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       conch, the Terminal's SSH client, always is: (ssh "user@host") there;
                       so are fs-fat, for the data volume (a FAT filesystem on the disk's LUN 1),
                       and warren, the Files window over it.
+  --no-media          leave out Media: warp's player (with cassette's and reed's decoders) and
+                      folio, which are in by default -- Media plays and shows what is on the data
+                      volume (/Media/ when there is one), and Files opens files into it
   --wifi-firmware=FILE  the Intel 6205's firmware (iwlwifi-6000g2a-6.ucode from linux-firmware,
                       not shipped here), written raw just past the log region; the core is
                       told where, for vessel src/t420-wifi.lisp's (T4I-UP).  --x64: WIFI.BIN
@@ -3505,6 +3526,7 @@ USAGE
     shift
   done
   [[ -n $out_img ]] || die "kiln t420: --sd-image=OUT.img is required (try --help)"
+  [[ $media == 1 ]] && withs+=(warp-media/glass folio)
   [[ -z $wifi_fw || -f $wifi_fw ]] || die "kiln t420: no WiFi firmware file $wifi_fw"
   [[ -z $card || $x64 == 1 ]] || die "kiln t420: --card is for --x64's disk (the BIOS one has no partition)"
   [[ -z $card || -d $card ]] || die "kiln t420: no directory $card"
@@ -3710,6 +3732,8 @@ EOF
     # glass/nostr (the lean gateway's identity and admission) over the desk's glass, as kiln zero
     # does it (board_glass_nostr)
     if [[ $x == glass/nostr ]]; then board_glass_nostr "$wdir" t420-glass-nostr; x=t420-glass-nostr; fi
+    # glass/audio (the mixer warp's player plays into) over the desk's glass, as glass/nostr
+    if [[ $x == glass/audio ]]; then board_glass_audio "$wdir" t420-glass-audio; x=t420-glass-audio; fi
     # bordeaux-threads as the Zero has it: vessel's zero-bt.lisp, over modus's SB-THREAD (the
     # real one takes modus's Genera arm, which a bare image has not got).  Its threads are the
     # x64 image's with MODUS_X64_THREADS; without, MAKE-THREAD says so.
@@ -3737,6 +3761,25 @@ EOF
     if [[ $peas == 1 ]]; then podlast+=(t420-apps); else
       wtars+=(t420-apps)
       t420_pieces "$out" "w$wi" "$wdir/t420-apps.tar"
+      wi=$((wi + 1))
+    fi
+  fi
+  # MEDIA'S WINDOW: glass's Media (its Stations, and the folder tabs: Pictures over pigment,
+  # Documents over folio) after the libraries it finds by name -- the desk carries glass's own
+  # few files, not these.  app.lisp registers Media when warp's player is there.
+  if [[ " ${wsys[*]} " == *" warp-media/glass "* ]]; then
+    local tm="$wdir/t420-media" mc='(:file "media-radio") (:file "media-folder")'; mkdir -p "$tm"
+    cp "$KILN_ROOT/glass/src/media-radio.lisp" "$KILN_ROOT/glass/src/media-folder.lisp" "$tm/"
+    if [[ " ${wsys[*]} " == *" pigment "* ]]; then
+      cp "$KILN_ROOT/glass/src/media-pictures.lisp" "$tm/"; mc+=' (:file "media-pictures")'; fi
+    if [[ " ${wsys[*]} " == *" folio "* ]]; then
+      cp "$KILN_ROOT/glass/src/media-documents.lisp" "$tm/"; mc+=' (:file "media-documents")'; fi
+    printf '%s\n' "(asdf:defsystem :t420-media :serial t :components ($mc))" > "$tm/t420-media.asd"
+    (cd "$wdir" && tar cf t420-media.tar t420-media)
+    wsys+=(t420-media)
+    if [[ $peas == 1 ]]; then podlast+=(t420-media); else
+      wtars+=(t420-media)
+      t420_pieces "$out" "w$wi" "$wdir/t420-media.tar"
       wi=$((wi + 1))
     fi
   fi
@@ -3770,6 +3813,9 @@ EOF
     # glass's DM bot does its crypto on a thread of its own: the x64 image with threads
     [[ $x64 == 1 ]] && export MODUS_X64_THREADS=1
   fi
+  # warp's media player decodes on threads of its own (warp-media's engine): the x64 image with
+  # threads, as for the gateway
+  [[ $x64 == 1 && " ${wsys[*]} " == *" warp-media/glass "* ]] && export MODUS_X64_THREADS=1
   note "t420: with ${wsys[*]}"
   [[ $peas == 1 ]] && t420_pod "$out" "$sys" "$wdir" "$modus" "$vessel"
 

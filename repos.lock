@@ -24,7 +24,7 @@ dist            main             85a6412964cf86669ff93ec5cb366110546bb2b1
 folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-fat          main             e934e81a0d707790409d3e81be238e4f13402feb
 gesso           master           a8d3c1fb0148f51ca2c2885463aca35556ad8d7d
-glass           master           09068f9cba61a73eec85f5f0514aec065f0f2f49
+glass           master           3f62b5293efdb273fbc1ba75b061aaac6de850ee
 glass-apps      master           11b7be6667b185f3ee47d91acc4153c82d2a30c5
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
 glass-webrtc    master           3429e0159c3ced5de33759013ad66d49b8fb4ea8
@@ -32,7 +32,7 @@ illatio         main             ac0a9f99c68459506b8749f87325e2594a816611
 json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           81d9874ffe0b68941f829171c181e8d0d056238d
 mill            master           fc68d84c3e37cf35efbced92f28d9f898893d561
-modus           main             721029b40c26663a5637df1d7725ae03264c2b46
+modus           main             7be2dbcb25408f80f4c74a33641e422f61528b6f
 modus-swank     main             fc38db545a310683b7b5ff1d7f4963bd2eb44c11
 natrium         master           3e2475426afe6a67ccd9e71ea880e791a9e37fb2
 operandi        main             e7b8e326fd0a30cf8b32495dc4d71011760356f0
@@ -52,9 +52,9 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             0816cb7df26ff9a965170627a80a2f6cdb85e64c
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             1048e0b1c0f8b7b6eec5a0bdd4ee2cc6eec9719a
+vessel          main             bbca56bfb2015cae1dcf62c7142cb03a133c2a27
 warp            master           92b31bd75990694aaab82d03ca02b78a3069fb8e
-warren          master           761843c54440462beedc6d8339f95e57d5455a9e
+warren          master           b215073a67153c1fb7d8e4408d91121a87855e4b
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5
 webrtc-data     main             8f17d3bd3e7cb0538a0b827fe88b2a05b8bb37c3
 webrtc-media    master           99ad3d260f08b33a7940e7f0945f6eff5d55e3bc

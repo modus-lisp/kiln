@@ -3223,6 +3223,10 @@ PY
 # "no" leaves the apps in the PEAS folder alone
 #peas = yes
 EOF
+    # films on the card: Media opens with the others, so they are seen
+    if [[ -n $dir ]] && compgen -G "$dir/MEDIA/*" > /dev/null; then
+      sed -i 's/^#windows = Station Clock, Activity$/windows = Station Clock, Activity, Media/' "$cfg"
+    fi
     [[ $remote != 1 ]] || cat >> "$cfg" <<EOF
 
 # Using this desk from a browser somewhere else. The Settings window's Remote tab does the same.
@@ -3250,6 +3254,12 @@ EOF
   for f in ${dir:+"$dir"/PEAS/*}; do
     case $f in *.pea|*.PEA) mcopy -i "$at" "$f" ::/PEAS/ || return 1 ;; esac
   done
+  # DIR/MEDIA/: films and music for Media, which the loader reads from the card (up to 256 MB)
+  if [[ -n $dir ]] && compgen -G "$dir/MEDIA/*" > /dev/null; then
+    mmd -i "$at" ::/MEDIA || return 1
+    for f in "$dir"/MEDIA/*; do [[ -f $f ]] && { mcopy -i "$at" "$f" ::/MEDIA/ || return 1; }; done
+  fi
+  return 0
 }
 
 # The 6205's firmware FILE written raw at sector LBA of IMG, past the log region; nothing when FILE
@@ -3496,9 +3506,11 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       i386 only.
 
   --card=DIR          files for the disk's partition (--x64): DIR/CONFIG.TXT, else one of settings
-                      commented out, and DIR/PEAS/*.pea, installed at the desk's start (kiln peas
-                      --kinds=x64-desk makes them).  The partition is FAT32: both can be changed on
-                      any computer afterwards (vessel src/pc-files.lisp)
+                      commented out, DIR/PEAS/*.pea, installed at the desk's start (kiln peas
+                      --kinds=x64-desk makes them), and DIR/MEDIA/, the films and music Media
+                      shows (with no CONFIG.TXT of DIR's, Media then opens at the start).  The
+                      partition is FAT32: all can be changed on any computer afterwards (vessel
+                      src/pc-files.lisp)
   --public            an image for anybody's machine: nothing controls it from outside and it
                       names no server (the card's CONFIG.TXT can).  No command channel, no log over UDP, no time server (the CMOS clock), and no SEED.BIN: the
                       seed is the disk's SSH key, which everybody with the image would have, and

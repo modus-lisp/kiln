@@ -81,6 +81,26 @@ def split_list(text, at):
         elif not re.match(r"#[+-]\s*\(", t): atoms.append(t)
     return "".join(atoms), [x.strip() for x in subs]
 
+def drop_components(b):
+    """B without its :components (...) lists, wherever they are in the defsystem."""
+    out, i = [], 0
+    for m in re.finditer(r":components\s*\(", b, flags=re.I):
+        if m.start() < i: continue
+        out.append(b[i:m.start()])
+        depth, j = 0, m.end() - 1
+        while j < len(b):
+            if b[j] == "(": depth += 1
+            elif b[j] == ")":
+                depth -= 1
+                if depth == 0: break
+            elif b[j] == '"':
+                j += 1
+                while j < len(b) and b[j] != '"': j += 2 if b[j] == "\\" else 1
+            j += 1
+        i = j + 1
+    out.append(b[i:])
+    return "".join(out)
+
 def depends_on(asd_text, system):
     """Names in the :depends-on lists of the defsystem for SYSTEM (or all, if the
     file has one defsystem)."""
@@ -93,17 +113,17 @@ def depends_on(asd_text, system):
     if not chosen: chosen = blocks
     deps = []
     for b in chosen:
-        b = re.split(r":components\b", b, flags=re.I)[0]   # not the per-file :depends-on inside :components
+        b = drop_components(b)   # not the per-file :depends-on inside :components (before or after it)
         for m in re.finditer(r":depends-on\s*\(", b, flags=re.I):
             body, subs = split_list(b, m.end())
             body = re.sub(r"#[+-]\s*[^\s()]*", " ", body)          # feature conditionals
             for sub in subs:       # (:version "x" "1") / (:feature :sbcl (:require "x")), nested or not
                 if re.match(r":feature\s+:(%s)\b" % OTHER_LISPS, sub, flags=re.I): continue
                 toks = re.findall(r'"([^"]+)"|([A-Za-z0-9*+.:/_-]+)', sub)
-                names = [a or b for a, b in toks if (a or b).lower() not in (":version", ":feature", ":require")]
+                names = [q or w for q, w in toks if (q or w).lower() not in (":version", ":feature", ":require")]
                 if names: deps.append((names[0] if sub.lower().startswith(":version") else names[-1]).lstrip("#:"))
-            for a, b in re.findall(r'"([^"]+)"|([A-Za-z0-9*+.:/_-]+)', body):
-                n = (a or b).lstrip("#:")
+            for q, w in re.findall(r'"([^"]+)"|([A-Za-z0-9*+.:/_-]+)', body):
+                n = (q or w).lstrip("#:")
                 if n and not n.startswith(":"): deps.append(n)
     out = []
     for d in deps:

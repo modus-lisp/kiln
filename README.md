@@ -488,6 +488,74 @@ the root menu. `--apps` opens windows at startup instead, by their menu labels:
 bin/kiln local --view --apps=Lisp,Files
 ```
 
+## A PC or Mac card, peas, and a Blossom server
+
+**The image.** One x64 image boots the T420, other UEFI PCs and 64-bit-EFI Macs:
+
+```sh
+export KILN_ROOT=~/ws KILN_STATE=~/kstate MODUS_VESSEL=~/ws/vessel CORE_TIMEOUT=14400
+bin/kiln t420 --workspace --x64 --peas --public --card=CARD --sd-image=$KILN_STATE/pc.img \
+  --with=cl-nostr/blossom-fs --with=glass-webrtc/nostr-lean
+```
+
+`--public` leaves out remote control, the seed sector and NTP: use it for any image you hand out.
+The `--with` systems add the Blossom client and the sockets it needs. CARD is a directory copied
+onto the disk: `CONFIG.TXT` ("name = value" lines), `PEAS/*.pea` (installed at boot), `Media/*`.
+
+**Writing it.** The image is one FAT32 partition. Write the whole thing to a card or USB stick,
+check it by reading it back, and eject it:
+
+```sh
+sudo dd if=pc.img of=/dev/sdX bs=4M conv=fsync
+sudo cmp -n $(stat -c %s pc.img) pc.img /dev/sdX
+```
+
+To put it on an existing FAT32 partition instead (e.g. a spare one on the internal drive),
+copy the image's files onto it; a boot manager there (systemd-boot works; GRUB's chainload
+does not) starts `\EFI\BOOT\BOOTX64.EFI`:
+
+```sh
+off=$(( $(sfdisk -d pc.img | awk -F'[=,]' '/start=/{print $2; exit}') * 512 ))
+mcopy -s -i pc.img@@$off ::/ /tmp/pc-files/     # then copy /tmp/pc-files onto the partition
+```
+
+The first stage reads `MODUS.EFI`, `CORE.BIN`, `CONFIG.TXT`, `PEAS/` and `Media/` through the
+firmware, so the desk needs no driver for that disk. With no data volume the desk keeps its
+settings and installs in memory until the next restart: put what should stay in `CONFIG.TXT`
+and `PEAS/`.
+
+**Every pea, pushed to Blossom.** `kiln peas --each` builds one pea per system, each in its
+own run so a failure doesn't stop the rest, and uploads them to a Blossom server signed with a
+nostr key file (a hex secret key, mode 600):
+
+```sh
+bin/kiln peas --each --kinds=x64-desk --out=~/peas \
+  --blossom=http://SERVER:PORT --key=~/.glass/blossom-publisher  SYSTEM...
+```
+
+It prints `made` and `FAILED` lists at the end; uploads are logged in `OUT/blossom.log`.
+The pea writers are built once per modus commit and cached under `$KILN_STATE/peas/`.
+
+**Hosting the server.** beacon serves Blossom (BUD-01/02) next to its relay:
+
+```sh
+beacon --host ADDR --port 7777 --dir ~/blossom/relay/ --blobs ~/blossom/blobs/ \
+  --blob-max-mb 64 [--blob-pubkeys HEX,...]
+```
+
+`--blob-pubkeys` limits uploads to those keys. Blobs are stored as `BLOBS/<sha256>` with an
+append-only `index.txt`.
+
+**Using it from the desk.** Name the server in the desk's settings:
+
+```lisp
+:blossom ((:name "My Blobs" :url "http://SERVER:PORT" :pubkeys ("<publisher hex>")))
+```
+
+Then Startup's "Look for peas" (or `(pea-available)` and `(pea-get "NAME")` at the REPL) lists
+what the server has and installs a pea with its dependencies. Only blobs uploaded by the listed keys
+are offered. No server is built in: nothing is fetched until you name one.
+
 ## Where things live
 
 ```

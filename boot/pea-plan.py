@@ -31,6 +31,19 @@ pos = {p[0]: i for i, p in enumerate(plan)}
 # ALIASES (KILN_PEA_ALIASES="glass-term=glass/term"): another name libraries ask for a system by.
 # The writer has the same alias; here it puts the system's pea among the ones its user depends on.
 alias = dict(p.split('=', 1) for p in os.environ.get('KILN_PEA_ALIASES', '').split() if '=' in p)
+# NEEDS an .asd does not show, SYSTEM -> systems (those in the plan before it count).  Installed in
+# the plan's order they are there anyway; a pea made or fetched with only what it names is not.
+NEEDS = {
+    # its .asd calls QUICK-DEFSYSTEM, a macro of its own, with :deps
+    'queues.simple-cqueue': ['queues', 'bordeaux-threads'],
+    # its gray.lisp asks the backend for a name at read time, and Modus's backend is modus-swank's
+    'micros': ['modus-swank/micros-prelude'],
+    # async-process and dexador are C through CFFI; on Modus they are glass-apps' stand-ins
+    'lem-process': ['glass-apps/lem-lisp-stand-ins'],
+    'lem-lisp-mode': ['glass-apps/lem-lisp-stand-ins'],
+}
+def needs(x):
+    return (pk['systems'][x].get('depends_on') or []) + NEEDS.get(x, [])
 def provider(dep):  # the pea that provides system DEP, or None (the image's own: sb-posix ...)
     dep = alias.get(dep, dep)
     if dep in where:
@@ -54,7 +67,7 @@ for x in pk['order']:
     r = repo(x)
     if x in skip or r in skip or r in have:
         continue
-    deps = [p for p in (provider(d) for d in (pk['systems'][x].get('depends_on') or [])) if p]
+    deps = [p for p in (provider(d) for d in needs(x)) if p]
     cur = latest.get(r)
     if cur is not None and any(pos[p] > pos[cur] for p in deps if p != cur):
         cur = None

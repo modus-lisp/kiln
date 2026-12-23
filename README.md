@@ -533,8 +533,8 @@ bin/kiln peas --each --out=~/peas \
   --blossom=http://SERVER:PORT --key=~/.glass/blossom-publisher  SYSTEM...
 ```
 
-Each pea carries a layer for i386 (every 32-bit image), x64 (every x86-64 image: hosted,
-Windows, the bare REPL and this desk) and aarch64; `--kinds=x64` makes the desk's alone.
+Each pea carries two layers: one for every 32-bit image and one for every 64-bit one (x86-64
+and AArch64; hosted, Windows, bare and this desk). `--kinds=x64` makes the 64-bit one alone.
 
 Name every system of the set in one run. A repository can be several peas (`cl-transport`,
 `cl-transport+2`), divided by what else is in the run, so peas of different runs can carry one

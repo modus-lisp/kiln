@@ -3317,13 +3317,12 @@ EOF
 # PEA WRITERS.  pea_writer MODUS VESSEL KIND: the path of a hosted modus CLI of MODUS that writes
 # a pea's compiled layer for one kind of image, built once per modus commit (and per diff, when the
 # checkout is dirty) into $KILN_STATE/pea-writers/REV/KIND.  Its compiler is the one the layer is
-# built against; an image replays a layer only when its class (PEA-IMAGE-CLASS) and that compiler's
-# codegen fingerprint are its own, so a writer is chosen by what its layer is for:
+# built against; an image replays a layer only when its class (PEA-IMAGE-CLASS) is its own
+# and it has what the layer needs, so a writer is chosen by what its layer is for:
 #   i386      every 32-bit image, hosted and bare: i386, ARM32, PowerPC, 68k (the portable shape)
-#   x64       every x86-64 image: hosted Linux and Windows, the bare REPL, the UEFI desk
-#             (kiln t420 --x64) -- one class since modus's x64 images share their vector layouts
-#             and compile alike; x64-desk, the old name of the desk's own writer, means x64
-#   aarch64   AArch64, hosted and bare (the Pi, QEMU virt)
+#   x64       every 64-bit image, x86-64 and AArch64, hosted and bare -- one class since modus's
+#             one64 (2026-12-23); x64-desk, the old name of the desk's own writer, means x64
+#   aarch64   the same class, written by the AArch64 CLI
 pea_writer() {
   local modus=$1 vessel=$2 kind=$3 rev script w
   local -a wenv=()
@@ -4049,12 +4048,12 @@ cmd_peas() {
   # PEAS FOR EVERY KIND OF IMAGE.  For each SYSTEM and, transitively, what it depends on (the
   # workspace's checkouts at repos.lock's commits, Quicklisp releases for the rest: kiln zero's
   # resolver), one pea per repository (boot/pea-plan.py), each holding the source and a compiled
-  # layer from each writer (pea_writer: i386, x64, aarch64 by default) -- built in parallel, each
+  # layer from each writer (pea_writer: i386 and this machine's 64-bit one by default) -- built in parallel, each
   # writer installing the plan in order (boot/pea-write.lisp), then merged (boot/pea-merge.lisp).
   # An image replays the layer of its own class and compiler and reads the source where it has
   # none.  Writers' peas are kept in $KILN_STATE/peas/KIND: a library whose source,
   # dependencies and compiler have not changed is not compiled again.
-  local out=$PWD/peas kinds="i386 x64 aarch64" pod="" keep=0 each=0 jobs="" bad="" ok="" s
+  local out=$PWD/peas kinds="" pod="" keep=0 each=0 jobs="" bad="" ok="" s
   local blossom=${KILN_BLOSSOM:-} bkey=${KILN_BLOSSOM_KEY:-}
   local -a systems=()
   while [[ $# -gt 0 ]]; do
@@ -4071,19 +4070,20 @@ cmd_peas() {
       --jobs) jobs=${val:?--jobs=N} ;;
       -h|--help)
         cat <<'EOF'
-kiln peas [--out=DIR] [--kinds=i386,x64,aarch64] [--pod=NAME] [--each [--jobs=N]]
+kiln peas [--out=DIR] [--kinds=i386,x64] [--pod=NAME] [--each [--jobs=N]]
           [--blossom=URL --key=FILE] SYSTEM...
 
 Peas of SYSTEM and everything it needs, one per repository, each with its source and
 a compiled layer per kind of image:
   i386      every 32-bit modus, hosted and bare (i386, ARM32, PowerPC, 68k)
-  x64       every x86-64 image: hosted (Linux, Windows), the bare REPL, the desk
-            (kiln t420 --x64); x64-desk is an old name for it
-  aarch64   AArch64, hosted and bare (the Pi, QEMU virt)
-An image replays the layer of its own kind and modus and reads the source where none
-fits: one set of peas for all of them.  The layers are tied to what the modus checkout's compiler
-($KILN_ROOT/modus, or KILN_MODUS) makes of them: a modus whose compiler makes
-something else reads the source.
+  x64       every 64-bit one: x86-64 (Linux, Windows, the bare REPL, the desk) and
+            AArch64 (Linux, the Pi, QEMU virt); x64-desk is an old name for it
+  aarch64   the same layer, written by the AArch64 CLI: the default in x64's place on an
+            AArch64 machine; asking for both makes one twice
+An image replays the layer of its class when it has all the layer needs, and reads the
+source where none fits (and a file whose #+ conditionals name the writer's processor):
+one set of peas for all of them.  A layer outlives the modus ($KILN_ROOT/modus, or
+KILN_MODUS) that wrote it: it says what it needs of an image (modus lib/pea.lisp).
 
   --out=DIR    where the peas go, NAME.pea (default ./peas)
   --pod=NAME   also DIR/NAME.pod: the peas in install order, one file (POD-LOAD).  A
@@ -4118,7 +4118,11 @@ EOF
   local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel}
   local work=$KILN_STATE/peas-work k
   [[ -f $modus/lib/pea.lisp ]] || die "kiln peas: no modus checkout at $modus"
-  # x64-desk, the desk's writer once, is x64's now: one layer for every x86-64 image
+  # x64-desk, the desk's writer once, is x64's now: one layer for every x86-64
+  # and AArch64 one: this machine's own CLI writes it by default
+  if [[ -z $kinds ]]; then
+    case $(uname -m) in aarch64|arm64) kinds="i386 aarch64" ;; *) kinds="i386 x64" ;; esac
+  fi
   local nk=""
   for k in $kinds; do
     case $k in i386|x64|aarch64) ;; x64-desk) k=x64 ;; *) die "kiln peas: no kind $k (i386, x64, aarch64)" ;; esac

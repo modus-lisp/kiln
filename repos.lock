@@ -32,9 +32,9 @@ illatio         main             ac0a9f99c68459506b8749f87325e2594a816611
 json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           8d76433dff50eb26c03adfc202e3889ebd0dc3fb
 mill            master           fc68d84c3e37cf35efbced92f28d9f898893d561
-modus           main             32c4b5f3876d57e27666250e72842a69962273e6
+modus           main             0734d974545e55bd35510458aa3d7afe0916ce0f
 modus-swank     main             fc38db545a310683b7b5ff1d7f4963bd2eb44c11
-natrium         master           d9776f98c7b807f82ad324cc507e92c5c457c45c
+natrium         master           ce01473bd693a9a703144f797e812961e0acf44a
 operandi        main             e7b8e326fd0a30cf8b32495dc4d71011760356f0
 operandi-gui    operandi-on-ios  432ceb6bc8bdfc64f3d123fa1f806ab5d50cd041
 pagetree        master           59c328b7c585bf7c26098ddde095afb2415766b2
@@ -44,7 +44,7 @@ quill           master           32fcea64e40f5f5ff487d9a1d4f54a8257b48e1d
 reed            master           fab5a534adc47de918084b62dce0ef492a514303
 reel            master           e3c5509f424197429076b0e1222d3e381ec6b462
 scribe          master           c3483303a2a12b08dfa91a4cf52011065cab99e0
-seal            master           fc004a7ab7321e742f4c8edfb1e990a8c14f1c56
+seal            master           271a9786f641c9d906783bddc17763d65e1d109f
 secp256k1-fast  master           fe4946dff36990bdf9f3c2ce19388524cdb90b71
 shuttle         master           a8971af9352d0693c3af128389fd48a12492d9df
 skep            main             8eda72b155bb2065f5d1d5707d734cff147baa55
@@ -52,7 +52,7 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             0816cb7df26ff9a965170627a80a2f6cdb85e64c
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             d74b6489f8a4509a166bd662e59b66f1d3a4abc0
+vessel          main             66931465cb86513c21a411339f4f179661671dc0
 warp            master           1fe7db427e0c11cb3c804f4f351dff157b5a6d85
 warren          master           17e4d581fa54a356eca5867c6dbbd99d014bf937
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

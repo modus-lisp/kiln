@@ -28,7 +28,11 @@ libs = {}       # pea name -> [name, dir, deps, systems]
 where = {}      # system -> pea name
 latest = {}     # repo -> its latest pea's name
 pos = {p[0]: i for i, p in enumerate(plan)}
+# ALIASES (KILN_PEA_ALIASES="glass-term=glass/term"): another name libraries ask for a system by.
+# The writer has the same alias; here it puts the system's pea among the ones its user depends on.
+alias = dict(p.split('=', 1) for p in os.environ.get('KILN_PEA_ALIASES', '').split() if '=' in p)
 def provider(dep):  # the pea that provides system DEP, or None (the image's own: sb-posix ...)
+    dep = alias.get(dep, dep)
     if dep in where:
         return where[dep]
     r = repo(dep)

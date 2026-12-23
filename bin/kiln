@@ -4127,7 +4127,7 @@ EOF
   # THE CLOSURE, one tarball a system
   # GLASS-TERM is the desk's name for glass/term (kiln t420's pod member; glass-apps/lem asks for
   # it): when nothing provides it, glass/term goes first and the writers take the one for the other
-  local lock aliases=""; lock=$(mktemp)
+  local lock aliases="" palias=""; lock=$(mktemp)
   local -a archs=(--archives "$modus/test/ladder/tars"); local ar
   for ar in "$HOME"/quicklisp/dists/*/archives; do [[ -d $ar ]] && archs+=(--archives "$ar"); done
   if [[ $each == 1 ]]; then      # leave out a system that cannot be resolved, not the rest with it
@@ -4146,7 +4146,7 @@ EOF
     "${systems[@]}" > "$work/with/packages.json" \
     || { rm -f "$lock"; die "kiln peas: cannot resolve ${systems[*]} (see $work/with/packages.json)"; }
   if grep -q '"name": "glass-term"' "$work/with/packages.json"; then
-    rm -rf "$work/with"; mkdir -p "$work/with"; aliases='("glass-term" . "glass/term")'
+    rm -rf "$work/with"; mkdir -p "$work/with"; aliases='("glass-term" . "glass/term")' palias=glass-term=glass/term
     python3 "$ROOT/boot/image-deps.py" --out "$work/with" --root "$KILN_ROOT" --lock "$lock" "${archs[@]}" \
       glass/term "${systems[@]}" > "$work/with/packages.json" \
       || { rm -f "$lock"; die "kiln peas: cannot resolve glass/term ${systems[*]} (see $work/with/packages.json)"; }
@@ -4161,7 +4161,7 @@ EOF
     printf '%s\n' '(asdf:defsystem :bordeaux-threads :components ((:file "zero-bt")))' > "$work/members/bordeaux-threads/bordeaux-threads.asd"
     echo "bordeaux-threads" > "$work/order.txt"
   fi
-  KILN_PEA_PLAN_JSON="$work/plan.json" python3 "$ROOT/boot/pea-plan.py" "$work/members" "$work/with" bordeaux-threads < "$work/order.txt" > "$work/plan.lisp" \
+  KILN_PEA_PLAN_JSON="$work/plan.json" KILN_PEA_ALIASES="$palias" python3 "$ROOT/boot/pea-plan.py" "$work/members" "$work/with" bordeaux-threads < "$work/order.txt" > "$work/plan.lisp" \
     || die "kiln peas: cannot plan the peas"
   local -a names; mapfile -t names < <(grep -o '^ ("[^"]*"' "$work/plan.lisp" | cut -d'"' -f2)
   note "peas: ${#names[@]} (${names[*]}), layers for: $kinds"

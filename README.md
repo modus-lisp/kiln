@@ -543,6 +543,18 @@ name and hold different systems.
 It prints `made` and `FAILED` lists at the end; uploads are logged in `OUT/blossom.log`.
 The pea writers are built once per modus commit and cached under `$KILN_STATE/peas/`.
 
+**Using it from any other image.** The run also writes `peas.set`, a list of its peas with what
+each needs and its hash, puts it on the server and prints its SHA-256. That one hash vouches for
+the whole set, so neither the server nor the network has to be trusted:
+
+```lisp
+(load "modus/lib/pea.lisp") (load "modus/lib/pea-net.lisp")
+(pea-get "quri" :server "http://SERVER:PORT" :set "<sha256>")
+```
+
+or name them once in `MODUS_PEA_SERVER` and `MODUS_PEA_SET`. It installs `quri` and what it needs,
+on a hosted modus or a bare one with its network up.
+
 **Hosting the server.** beacon serves Blossom (BUD-01/02) next to its relay:
 
 ```sh

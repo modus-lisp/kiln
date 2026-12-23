@@ -4099,9 +4099,12 @@ something else reads the source.
                with the secret key (64 hex digits) in FILE (--key, KILN_BLOSSOM_KEY): the
                key a desk trusts in its :blossom setting's :pubkeys
 
+DIR/peas.set lists them (names, needs, hashes); its own SHA-256, printed, is all an image
+needs to be told to install any of them from a server: PEA-GET, modus lib/pea-net.lisp.
+
 The peas are not signed.  An image uses a pea's compiled layers only from a pea it
 trusts (lib/pea.lisp): signed by a trusted key, vouched for by hash (POD-INSTALL-IN-
-MEMORY :SHA256), or every pea, with *PEA-TRUST* :ANY.
+MEMORY :SHA256, or by a set), or every pea, with *PEA-TRUST* :ANY.
 EOF
         return ;;
       -*) die "kiln peas: unknown option $arg (try --help)" ;;
@@ -4232,6 +4235,8 @@ EOF
     echo "(defvar *out* \"$out/\")"
     if [[ -n $pod ]]; then echo "(defvar *pod* \"$pod\")"; else echo "(defvar *pod* nil)"; fi
     echo "(defvar *roots* nil)"
+    if [[ -n $palias ]]; then echo "(defvar *aliases* '((\"${palias%%=*}\" \"${palias#*=}\")))"; else echo "(defvar *aliases* nil)"; fi
+    [[ -f $modus/lib/pea-net.lisp ]] && echo "(load \"$modus/lib/pea-net.lisp\")"
     echo "(load \"$ROOT/boot/pea-merge.lisp\")"
   } > "$work/merge.lisp"
   $(pea_run $mk) "${writer[$mk]}" --non-interactive --load "$work/merge.lisp" < /dev/null > "$work/merge.log" 2>&1 \
@@ -4242,12 +4247,19 @@ EOF
     (( $(wc -c < "$out/$pod.pod") >= sum )) || { rm -f "$out/$pod.pod"; die "kiln peas: $pod.pod came out smaller than its peas"; }
   fi
   grep -a '^MERGED \|^POD ' "$work/merge.log" | sed "s|$out/||; s/^/  /" >&2
+  local merged; merged=$(grep -a '^SET ' "$work/merge.log" || true)
   [[ $keep == 1 || -n $bad ]] || rm -rf "$work"      # kept for a failure's logs
   note "peas: ${#names[@]} in $out"
+  # THE SET: their names, needs and hashes in one file, whose own hash is all an image is told
+  local set=""
+  set=$(sed -n 's/^SET \([0-9a-f]\{64\}\) .*/\1/p' <<< "$merged")
+  [[ -z $set ]] || note "peas: the set, peas.set: $set"
   if [[ -n $blossom ]]; then
     local -a files=(); for n in "${names[@]}"; do files+=("$out/$n.pea"); done
+    [[ -z $set ]] || files+=("$out/peas.set")      # last: when it is there, so is all it names
     sbcl --dynamic-space-size 2048 --script "$ROOT/boot/blossom-upload.lisp" "$KILN_ROOT" "$blossom" "$bkey" "${files[@]}" \
       > "$out/blossom.log" 2>&1 || die "kiln peas: putting the peas on $blossom failed (see $out/blossom.log)"
+    [[ -z $set ]] || note "peas: an image installs them with MODUS_PEA_SERVER=$blossom MODUS_PEA_SET=$set (modus lib/pea-net.lisp)"
     note "peas: on $blossom, $(grep -c '^UP ' "$out/blossom.log") signed by $(sed -n 's/^uploader //p' "$out/blossom.log" | cut -c1-12)..."
   fi
   if [[ $each == 1 ]]; then

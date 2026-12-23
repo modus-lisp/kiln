@@ -4,7 +4,7 @@
 ;;;;
 ;;;; ROOT is the workspace (cl-nostr from it); SERVER the server's base URL; KEYFILE a file holding
 ;;;; the uploader's secret key, 64 hex digits -- the key desks trust in their :blossom :pubkeys.
-;;;; Each FILE goes up as application/x-modus-pea; prints "UP <sha256> <file>" for each, and
+;;;; Each FILE goes up as application/x-modus-pea (a .set as application/x-modus-pea-set); prints "UP <sha256> <file>" for each, and
 ;;;; exits 1 if any did not.
 
 (require :asdf)
@@ -26,7 +26,9 @@
                           (read-sequence v s) v))))
             (format t "UP ~a ~a~%"
                     (funcall (find-symbol "BLOSSOM-UPLOAD" "CL-NOSTR.BLOSSOM") server data kp
-                             :content-type "application/x-modus-pea")
+                             :content-type (if (equal (pathname-type f) "set")
+                                               "application/x-modus-pea-set"
+                                               "application/x-modus-pea"))
                     (file-namestring f)))
         (error (e) (incf bad) (format t "FAILED ~a: ~a~%" (file-namestring f) e)))
       (finish-output))

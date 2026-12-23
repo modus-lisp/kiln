@@ -9,6 +9,9 @@
 ;;;;   *OUT*    the directory to write NAME.pea to, and the pod
 ;;;;   *POD*    the pod's name (its file *OUT*NAME.pod), or NIL for none
 ;;;;   *ROOTS*  the pod's roots (pea names), or NIL for the last
+;;;;   *ALIASES* ((ASKED-FOR SYSTEM) ...), for the set
+;;;; Where lib/pea-net.lisp is loaded too, their set goes in *OUT*peas.set: what PEA-GET installs
+;;;; from, by its SHA-256.
 ;; Only reads what the writers wrote; no layer is used here, so trust does not come into it.
 (defun kpm-layer (pea plist)
   "LAYER of PEA as PEA-BUILD's :LAYERS takes it: (PLIST . ((PATH . OCTETS) ...))."
@@ -41,6 +44,10 @@
           (push octets merged)
           (format t "~&MERGED ~a ~d bytes, ~d layer~:p:~{ ~a~}~%" name (length octets) (length roots)
                   (mapcar (lambda (r) (string-right-trim "/" r)) (reverse roots)))))))
+  (when (fboundp 'pea-set-build)
+    (let ((set (funcall 'pea-set-build (reverse merged) :aliases *aliases*)))
+      (%pea-write-file (concatenate 'string *out* "peas.set") set)
+      (format t "~&SET ~a ~d peas~%" (%pea-hex (pea-sha256 set)) (length merged))))
   (when *pod*
     (let* ((file (concatenate 'string *out* *pod* ".pod"))
            (pod (pod-build :name *pod* :roots *roots* :members (reverse merged))))

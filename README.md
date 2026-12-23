@@ -529,9 +529,12 @@ own run so a failure doesn't stop the rest, and uploads them to a Blossom server
 nostr key file (a hex secret key, mode 600):
 
 ```sh
-bin/kiln peas --each --kinds=x64-desk --out=~/peas \
+bin/kiln peas --each --out=~/peas \
   --blossom=http://SERVER:PORT --key=~/.glass/blossom-publisher  SYSTEM...
 ```
+
+Each pea carries a layer for i386 (every 32-bit image), x64 (every x86-64 image: hosted,
+Windows, the bare REPL and this desk) and aarch64; `--kinds=x64` makes the desk's alone.
 
 It prints `made` and `FAILED` lists at the end; uploads are logged in `OUT/blossom.log`.
 The pea writers are built once per modus commit and cached under `$KILN_STATE/peas/`.

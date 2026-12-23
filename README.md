@@ -524,8 +524,8 @@ firmware, so the desk needs no driver for that disk. With no data volume the des
 settings and installs in memory until the next restart: put what should stay in `CONFIG.TXT`
 and `PEAS/`.
 
-**Every pea, pushed to Blossom.** `kiln peas --each` builds one pea per system, each in its
-own run so a failure doesn't stop the rest, and uploads them to a Blossom server signed with a
+**Every pea, pushed to Blossom.** `kiln peas --each` builds one pea per repository, each in
+its own writer (`--jobs=N` at once) so a failure doesn't stop the rest, and uploads them to a Blossom server signed with a
 nostr key file (a hex secret key, mode 600):
 
 ```sh
@@ -535,6 +535,10 @@ bin/kiln peas --each --out=~/peas \
 
 Each pea carries a layer for i386 (every 32-bit image), x64 (every x86-64 image: hosted,
 Windows, the bare REPL and this desk) and aarch64; `--kinds=x64` makes the desk's alone.
+
+Name every system of the set in one run. A repository can be several peas (`cl-transport`,
+`cl-transport+2`), divided by what else is in the run, so peas of different runs can carry one
+name and hold different systems.
 
 It prints `made` and `FAILED` lists at the end; uploads are logged in `OUT/blossom.log`.
 The pea writers are built once per modus commit and cached under `$KILN_STATE/peas/`.

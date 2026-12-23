@@ -72,6 +72,9 @@ bash "$HERE/https-proxy.sh" || rc=1
 group "kiln sync: what it clones, moves, and leaves alone"
 bash "$HERE/sync-test.sh" || rc=1
 
+group "kiln peas --each: a pea that fails takes only what needs it"
+bash "$HERE/pea-each-test.sh" || rc=1
+
 
 printf '\n'
 [ "$rc" = 0 ] && printf '\033[32mall green\033[0m\n' || printf '\033[31mFAILURES\033[0m\n'

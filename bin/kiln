@@ -4054,9 +4054,9 @@ cmd_peas() {
   # An image replays the layer of its own class and compiler and reads the source where it has
   # none.  Writers' peas are kept in $KILN_STATE/peas/KIND: a library whose source,
   # dependencies and compiler have not changed is not compiled again.
-  local out=$PWD/peas kinds="i386 x64 aarch64" pod="" keep=0 each=0
+  local out=$PWD/peas kinds="i386 x64 aarch64" pod="" keep=0 each=0 jobs="" bad="" ok="" s
   local blossom=${KILN_BLOSSOM:-} bkey=${KILN_BLOSSOM_KEY:-}
-  local -a systems=() pass=()
+  local -a systems=()
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
@@ -4068,9 +4068,10 @@ cmd_peas() {
       --blossom) blossom=${val:?--blossom=URL} ;;
       --key) bkey=${val:?--key=FILE} ;;
       --each) each=1 ;;
+      --jobs) jobs=${val:?--jobs=N} ;;
       -h|--help)
         cat <<'EOF'
-kiln peas [--out=DIR] [--kinds=i386,x64,aarch64] [--pod=NAME] [--each]
+kiln peas [--out=DIR] [--kinds=i386,x64,aarch64] [--pod=NAME] [--each [--jobs=N]]
           [--blossom=URL --key=FILE] SYSTEM...
 
 Peas of SYSTEM and everything it needs, one per repository, each with its source and
@@ -4088,8 +4089,12 @@ something else reads the source.
   --pod=NAME   also DIR/NAME.pod: the peas in install order, one file (POD-LOAD).  A
                32-bit image cannot hold one of 16 MB or more: give it the peas
   --keep       keep the work directory ($KILN_STATE/peas-work)
-  --each       each SYSTEM on its own (its peas still shared through the cache), carrying
-               on past one that fails; a summary at the end
+  --each       each pea in a writer of its own, carrying on past one that fails (and what
+               needs it); a summary at the end.  The peas are of one plan, as without it:
+               a repository can be several peas (cl-transport, cl-transport+2), divided by
+               what else is in the plan, so only the peas of one run fit together.  Publish
+               a set from one run of all its systems
+  --jobs=N     with --each, how many writers at once (default a quarter of the CPUs)
   --blossom=URL  then put every pea made on the Blossom server URL (KILN_BLOSSOM), signed
                with the secret key (64 hex digits) in FILE (--key, KILN_BLOSSOM_KEY): the
                key a desk trusts in its :blossom setting's :pubkeys
@@ -4102,20 +4107,11 @@ EOF
       -*) die "kiln peas: unknown option $arg (try --help)" ;;
       *) systems+=("$1") ;;
     esac
-    [[ $arg == --each || $1 != -* ]] || pass+=("$1")
     shift
   done
   [[ ${#systems[@]} -gt 0 ]] || die "kiln peas: which systems? (kiln peas --help)"
   [[ -z $blossom || -f $bkey ]] || die "kiln peas --blossom: no key file (--key=FILE or KILN_BLOSSOM_KEY)"
-  if [[ $each == 1 && ${#systems[@]} -gt 1 ]]; then
-    local s ok="" bad=""
-    for s in "${systems[@]}"; do
-      if ( cmd_peas "${pass[@]}" "$s" ); then ok+=" $s"; else bad+=" $s"; fi
-    done
-    note "peas --each: made:${ok:- none}"
-    [[ -z $bad ]] || { note "peas --each: FAILED:$bad"; return 1; }
-    return 0
-  fi
+  [[ -z $jobs || $jobs =~ ^[1-9][0-9]*$ ]] || die "kiln peas: --jobs=N, a number"
   local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel}
   local work=$KILN_STATE/peas-work k
   [[ -f $modus/lib/pea.lisp ]] || die "kiln peas: no modus checkout at $modus"
@@ -4134,6 +4130,18 @@ EOF
   local lock aliases=""; lock=$(mktemp)
   local -a archs=(--archives "$modus/test/ladder/tars"); local ar
   for ar in "$HOME"/quicklisp/dists/*/archives; do [[ -d $ar ]] && archs+=(--archives "$ar"); done
+  if [[ $each == 1 ]]; then      # leave out a system that cannot be resolved, not the rest with it
+    local -A rp=(); local -a good=()
+    for s in "${systems[@]}"; do
+      ( mkdir -p "$work/try/${s//\//_}"
+        python3 "$ROOT/boot/image-deps.py" --out "$work/try/${s//\//_}" --root "$KILN_ROOT" \
+          --lock "$work/try/${s//\//_}.lock" "${archs[@]}" "$s" > /dev/null 2>&1 ) & rp[$s]=$!
+    done
+    for s in "${systems[@]}"; do if wait "${rp[$s]}"; then good+=("$s"); else bad+=" $s"; fi; done
+    rm -rf "$work/try"
+    [[ ${#good[@]} -gt 0 ]] || { rm -f "$lock"; die "kiln peas: cannot resolve$bad"; }
+    systems=("${good[@]}")
+  fi
   python3 "$ROOT/boot/image-deps.py" --out "$work/with" --root "$KILN_ROOT" --lock "$lock" "${archs[@]}" \
     "${systems[@]}" > "$work/with/packages.json" \
     || { rm -f "$lock"; die "kiln peas: cannot resolve ${systems[*]} (see $work/with/packages.json)"; }
@@ -4153,7 +4161,7 @@ EOF
     printf '%s\n' '(asdf:defsystem :bordeaux-threads :components ((:file "zero-bt")))' > "$work/members/bordeaux-threads/bordeaux-threads.asd"
     echo "bordeaux-threads" > "$work/order.txt"
   fi
-  python3 "$ROOT/boot/pea-plan.py" "$work/members" "$work/with" bordeaux-threads < "$work/order.txt" > "$work/plan.lisp" \
+  KILN_PEA_PLAN_JSON="$work/plan.json" python3 "$ROOT/boot/pea-plan.py" "$work/members" "$work/with" bordeaux-threads < "$work/order.txt" > "$work/plan.lisp" \
     || die "kiln peas: cannot plan the peas"
   local -a names; mapfile -t names < <(grep -o '^ ("[^"]*"' "$work/plan.lisp" | cut -d'"' -f2)
   note "peas: ${#names[@]} (${names[*]}), layers for: $kinds"
@@ -4161,6 +4169,27 @@ EOF
   local -A writer=() pid=()
   for k in $kinds; do mkdir -p "$work/$k"; pea_writer "$modus" "$vessel" $k > "$work/$k/writer" & pid[$k]=$!; done
   for k in $kinds; do wait "${pid[$k]}" || exit 1; writer[$k]=$(cat "$work/$k/writer"); done
+  if [[ $each == 1 ]]; then
+    local -a how=()
+    for k in $kinds; do
+      printf '(load "%s/lib/pea.lisp")\n(require "asdf")\n(dolist (a (quote (%s))) (push a asdf::*system-aliases*))\n' \
+        "$modus" "$aliases" > "$work/run-head.$k.lisp"
+      how+=("$k=$(pea_run $k)=${writer[$k]}")
+    done
+    [[ -n $jobs ]] || jobs=$(( ($(nproc) + 3) / 4 ))
+    python3 "$ROOT/boot/pea-each.py" "$work/plan.json" "$work" "$KILN_STATE/peas" "$jobs" "${how[@]}" > "$work/each.log" \
+      || die "kiln peas --each: see $work/each.log"
+    grep '^FAILED ' "$work/each.log" >&2 || true
+    mapfile -t names < <(sed -n 's/^MADE //p' "$work/each.log")
+    [[ ${#names[@]} -gt 0 ]] || die "kiln peas --each: no pea was made (see $work/each.log)"
+    # a system is made when the pea that holds it is
+    for s in "${systems[@]}"; do
+      if python3 -c 'import json,sys
+made = {l.split()[1] for l in open(sys.argv[2]) if l.startswith("MADE ")}
+sys.exit(not any(p["name"] in made and sys.argv[3] in p["systems"] for p in json.load(open(sys.argv[1]))))' \
+          "$work/plan.json" "$work/each.log" "$s"; then ok+=" $s"; else bad+=" $s"; fi
+    done
+  else
   for k in $kinds; do
     mkdir -p "$work/$k/out" "$KILN_STATE/peas/$k"
     cat > "$work/$k/run.lisp" <<EOF
@@ -4186,6 +4215,7 @@ EOF
     fi
   done
   [[ -z $failed ]] || die "kiln peas: the writer failed for$failed (see $work/<kind>/write.log)"
+  fi
   # ONE PEA EACH, every layer in it -- merged by any writer (only reads and writes peas): one
   # that runs here without an emulator, a 64-bit one before i386, whose arrays stop at 2^24
   # elements (a pod of 15 libraries is 22 MB)
@@ -4212,13 +4242,17 @@ EOF
     (( $(wc -c < "$out/$pod.pod") >= sum )) || { rm -f "$out/$pod.pod"; die "kiln peas: $pod.pod came out smaller than its peas"; }
   fi
   grep -a '^MERGED \|^POD ' "$work/merge.log" | sed "s|$out/||; s/^/  /" >&2
-  [[ $keep == 1 ]] || rm -rf "$work"
+  [[ $keep == 1 || -n $bad ]] || rm -rf "$work"      # kept for a failure's logs
   note "peas: ${#names[@]} in $out"
   if [[ -n $blossom ]]; then
     local -a files=(); for n in "${names[@]}"; do files+=("$out/$n.pea"); done
     sbcl --dynamic-space-size 2048 --script "$ROOT/boot/blossom-upload.lisp" "$KILN_ROOT" "$blossom" "$bkey" "${files[@]}" \
       > "$out/blossom.log" 2>&1 || die "kiln peas: putting the peas on $blossom failed (see $out/blossom.log)"
     note "peas: on $blossom, $(grep -c '^UP ' "$out/blossom.log") signed by $(sed -n 's/^uploader //p' "$out/blossom.log" | cut -c1-12)..."
+  fi
+  if [[ $each == 1 ]]; then
+    note "peas --each: made:${ok:- none}"
+    [[ -z $bad ]] || { note "peas --each: FAILED:$bad"; return 1; }
   fi
 }
 

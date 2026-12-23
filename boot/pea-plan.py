@@ -110,8 +110,14 @@ def files(d):
 
 def q(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+def lisp(name, d, deps, systems):
+    return ' (%s %s (%s) (%s)\n  (%s))' % (q(name), q(os.path.abspath(d) + '/'), ' '.join(map(q, deps)),
+                                          ' '.join(map(q, systems)), ' '.join(map(q, files(d))))
 print('(')
-for name, d, deps, systems in plan:
-    print(' (%s %s (%s) (%s)\n  (%s))' % (q(name), q(os.path.abspath(d) + '/'), ' '.join(map(q, deps)),
-                                         ' '.join(map(q, systems)), ' '.join(map(q, files(d)))))
+for p in plan:
+    print(lisp(*p))
 print(')')
+# the same for boot/pea-each.py, which gives each pea's writer its part of the plan
+if os.environ.get('KILN_PEA_PLAN_JSON'):
+    with open(os.environ['KILN_PEA_PLAN_JSON'], 'w') as f:
+        json.dump([dict(name=p[0], deps=p[2], systems=p[3], lisp=lisp(*p)) for p in plan], f)

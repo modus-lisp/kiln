@@ -47,8 +47,12 @@ options:
 
 environment:
   LISP            the Lisp every test and command runs on (default: sbcl)
+  KILN_CI_LOCK    the lock (default: /tmp/kiln-ci.lock)
 
-Logs and a record of the run go to WORKSPACE/.ci-local/.
+One run at a time on a machine: the suites use fixed ports and files in /tmp, so a second
+run, from any workspace, waits for the first.  Logs and a record of the run go to
+WORKSPACE/.ci-local/, and so do the suites' compiled files (a cache for each of the
+--jobs, so two suites never write the same one; the next run finds them again).
 "))
 
 ;;; ------------------------------------------------------------------ small helpers
@@ -143,9 +147,63 @@ Logs and a record of the run go to WORKSPACE/.ci-local/.
     (when local (with-open-file (s (merge-pathnames ".ci-fresh-local" target) :direction :output :if-exists :supersede) (declare (ignore s))))
     (zerop fails)))
 
+;;; ------------------------------------------------------------------ one run at a time
+;;;
+;;; The lock is a symbolic link, because making one is atomic everywhere and its target can say
+;;; who has it: PID@WORKSPACE.  It points at nothing.  A run that was killed leaves its link; the
+;;; next one sees that the process is gone and takes it.
+
+(defun lock-path () (let ((l (uiop:getenv "KILN_CI_LOCK"))) (if (and l (plusp (length l))) l "/tmp/kiln-ci.lock")))
+
+(defun lock-holder ()
+  "The lock's PID@WORKSPACE, or NIL when nobody has it."
+  (multiple-value-bind (code out) (run (list "readlink" (lock-path)))
+    (and (zerop code) (string-trim '(#\Newline) out))))
+
+(defun holder-alive-p (holder)
+  (let ((pid (parse-integer holder :junk-allowed t)))
+    (and pid (search "/ci" (nth-value 1 (run (list "ps" "-p" (princ-to-string pid) "-o" "args=")))))))
+
+(defun drop-lock (holder)
+  "Remove the lock if HOLDER still has it."
+  (run (list "sh" "-c" "[ \"$(readlink \"$1\")\" = \"$2\" ] && rm -f \"$1\"" "sh" (lock-path) holder)))
+
+(defun take-lock (root)
+  "Wait until this run has the lock.  Returns what to give DROP-LOCK."
+  (let ((me (format nil "~a@~a" (string-trim '(#\Newline) (nth-value 1 (run '("sh" "-c" "echo $PPID")))) (namestring root)))
+        (told nil) (odd 0))
+    (loop
+      (if (zerop (run (list "ln" "-s" me (lock-path))))
+          ;; two runs may have found the same dead holder, and the slower one removed this link
+          ;; for it: it is ours if it is still there a moment later
+          (progn (sleep 1) (when (equal (lock-holder) me) (return me)))
+          (let ((holder (lock-holder)))
+            (cond ((null holder)        ; let go just now -- or something else is wrong
+                   (when (> (incf odd) 20)
+                     (say "ci: cannot make the lock ~a" (lock-path)) (uiop:quit 1))
+                   (sleep 0.2))
+                  ((holder-alive-p holder)
+                   (setf odd 0)
+                   (unless (equal told holder)
+                     (say "ci: another run is going (~a); waiting for it" holder) (setf told holder))
+                   (sleep 2))
+                  (t (say "ci: taking the lock of a run that is gone (~a)" holder)
+                     (drop-lock holder))))))))
+
 ;;; ------------------------------------------------------------------ a repo's CI
 
-(defstruct job repo name proc log start (result nil) (seconds 0))
+(defstruct job repo name slot proc log start (result nil) (seconds 0))
+
+(defun make-caches (state)
+  "STATE/cache/, where each job slot has a cache of its own.  Suites that run side by side load
+the same libraries, and in a shared cache one replaced a compiled file as another opened it."
+  (let ((cache (sub state "cache")))
+    (ensure-directories-exist cache)
+    ;; the suites' source registries scan the workspace; this file is ASDF's own way to say
+    ;; `these systems and no deeper', here none
+    (with-open-file (s (merge-pathnames ".cl-source-registry.cache" cache) :direction :output :if-exists :supersede)
+      (format s "(:source-registry-cache)~%"))
+    cache))
 
 (defun process-table ()
   "Every live process as (pid . ppid), from ps."
@@ -174,14 +232,15 @@ first (no new forks), look again for anything forked meanwhile, then KILL it all
       (run (list* "kill" "-KILL" (mapcar #'princ-to-string seen))))
     (ignore-errors (uiop:wait-process proc))))
 
-(defun start-job (repo state)
+(defun start-job (repo state slot)
   (let* ((name (repo-name repo))
          (log (merge-pathnames (format nil "~a.log" name) state)))
     ;; bin/test then each command's --help, in one child so a repo is one slot.  The child
     ;; is this Lisp too: no shell between them.
-    (make-job :repo repo :name name :log log :start (get-universal-time)
+    (make-job :repo repo :name name :slot slot :log log :start (get-universal-time)
               :proc (uiop:launch-program
-                     (list *lisp* "--script" (namestring (merge-pathnames "bin/ci" *kiln*))
+                     (list "env" (format nil "XDG_CACHE_HOME=~a" (namestring (sub state "cache" (princ-to-string slot))))
+                           *lisp* "--script" (namestring (merge-pathnames "bin/ci" *kiln*))
                            "--one-repo" (namestring repo))
                      :output (namestring log) :if-output-exists :supersede
                      :error-output :output :directory (namestring repo)))))
@@ -202,12 +261,13 @@ first (no new forks), look again for anything forked meanwhile, then KILL it all
     (uiop:quit (min fails 1))))
 
 (defun run-jobs (repos state jobs timeout)
-  (let ((queue (copy-list repos)) (running '()) (done '()))
+  (let ((queue (copy-list repos)) (running '()) (done '()) (slots (loop for i from 1 to jobs collect i)))
+    (make-caches state)
     ;; an interrupt or an error here leaves no job's tests behind either
     (unwind-protect
       (loop while (or queue running)
             do (loop while (and queue (< (length running) jobs))
-                     do (let ((j (start-job (pop queue) state)))
+                     do (let ((j (start-job (pop queue) state (pop slots))))
                           (say "start ~a" (job-name j)) (push j running)))
                (sleep 0.5)
                (dolist (j running)
@@ -223,7 +283,7 @@ first (no new forks), look again for anything forked meanwhile, then KILL it all
                           (ecase (job-result j) (:pass "PASS") (:fail "FAIL") (:timeout "HUNG"))
                           (job-name j) (job-seconds j)
                           (and (not (eq (job-result j) :pass)) (namestring (job-log j))))
-                     (setf running (remove j running)) (push j done)))))
+                     (setf running (remove j running)) (push (job-slot j) slots) (push j done)))))
       (mapc (lambda (j) (kill-tree (job-proc j))) running))
     (nreverse done)))
 
@@ -370,15 +430,18 @@ KILN_ETC/KILN_STATE, so it never meets a desktop you are running."
                       #'string< :key #'repo-name))
          (missing (set-difference named (mapcar #'repo-name repos) :test #'string=))
          (checks (or (null named) (member "kiln" named :test #'string=)))
-         (results '()))
+         (results '()) (lock nil))
     (setf *kiln* kiln)
     (when missing (say "ci: no bin/test in: ~{~a~^ ~}" missing))
     (when (getf opts :list) (say "~{~a~%~}" (mapcar #'repo-name repos)) (uiop:quit 0))
     (ensure-directories-exist state)
     (say "ci: ~d repos, ~d at a time, ~ds each, on ~a; logs in ~a"
          (length repos) (getf opts :jobs) (getf opts :timeout) *lisp* state)
-    (dolist (j (run-jobs repos state (getf opts :jobs) (getf opts :timeout)))
-      (push (list (job-name j) (job-result j)) results))
+    (setf lock (take-lock root))
+    (unwind-protect
+        (dolist (j (run-jobs repos state (getf opts :jobs) (getf opts :timeout)))
+          (push (list (job-name j) (job-result j)) results))
+      (drop-lock lock))
     (dolist (m missing) (push (list m :fail) results))
     (when checks
       (flet ((check (name thunk)

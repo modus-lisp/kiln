@@ -1,6 +1,6 @@
 ":" ; exec "${LISP:-sbcl}" --script "$0" "$@"
 ;;;; bin/test — kiln's tests: what kiln decides before anything starts (config, ports, flags,
-;;;; what it clones), and bin/ci's own arguments.  Seconds, no display, no network.
+;;;; what it clones), and bin/ci's own arguments, lock and caches.  Seconds, no display, no network.
 ;;;; `bin/test --help'.
 ;;;;
 ;;;; TRANSITIONAL: kiln itself is still bash (bin/kiln), so its decisions are tested by the
@@ -12,7 +12,8 @@
   (format s "usage: bin/test
 
 Run kiln's offline tests: t/run-tests.sh (kiln's config, ports, flags and sync, still
-in shell while bin/kiln is), then bin/ci's --help and its refusal of a bad option.
+in shell while bin/kiln is), then bin/ci's --help, its refusal of a bad option, and on
+a small workspace of its own that two runs take turns and suites do not share a cache.
 Exits 0 only if all pass.
 
 environment:
@@ -49,6 +50,44 @@ environment:
       (declare (ignore out))
       (check "bin/ci --local without --fresh: exit 2" (and (eql code 2) (search "--fresh" err))))
     (multiple-value-bind (code out) (run (list lisp "--script" ci "--list" "kiln"))
-      (check "bin/ci --list kiln: finds kiln's bin/test" (and (eql code 0) (search "kiln" out)))))
+      (check "bin/ci --list kiln: finds kiln's bin/test" (and (eql code 0) (search "kiln" out))))
+    ;; a workspace of three repos whose bin/test notes when it ran and with which cache
+    (let* ((top (uiop:ensure-directory-pathname
+                 (string-trim '(#\Newline) (nth-value 1 (run '("mktemp" "-d"))))))
+           (ws (merge-pathnames "ws/" top)) (notes (merge-pathnames "notes" top)) (lock (merge-pathnames "lock" top))
+           (ci2 (namestring (merge-pathnames "kiln/bin/ci" ws))))
+      (flet ((put (file text)
+               (ensure-directories-exist (merge-pathnames file ws))
+               (with-open-file (s (merge-pathnames file ws) :direction :output) (write-string text s)))
+             (start (&rest names)
+               (uiop:launch-program (list* "env" (format nil "KILN_CI_LOCK=~a" (namestring lock)) lisp "--script" ci2
+                                           "--jobs" "2" names)
+                                    :output (namestring (merge-pathnames (format nil "out-~{~a~}" names) top))))
+             (notes () (prog1 (mapcar (lambda (l) (uiop:split-string l :separator " ")) (uiop:read-file-lines notes))
+                         (delete-file notes)))
+             (out (name) (uiop:read-file-string (merge-pathnames name top))))
+        (uiop:run-program (list "mkdir" "-p" (namestring (merge-pathnames "kiln/bin" ws))))
+        (uiop:copy-file ci ci2)
+        (dolist (r '("a" "b" "c"))
+          (put (format nil "~a/.git/x" r) "")
+          (put (format nil "~a/bin/test" r)
+               (format nil "(require :asdf)
+(defun note (what) (uiop:run-program (list \"sh\" \"-c\" (format nil \"echo ~a ~~a $XDG_CACHE_HOME >> ~a\" what))))
+(note \"in\") (sleep 2) (note \"out\")~%" r (namestring notes))))
+        ;; two at a time
+        (check "bin/ci: passes its suites" (zerop (uiop:wait-process (start "a" "b"))))
+        (let ((n (notes)))
+          (check "  ...side by side" (equal (mapcar #'second n) '("in" "in" "out" "out")))
+          (check "  ...each with its own cache" (and (search "/.ci-local/cache/" (third (first n)))
+                                                      (string/= (third (first n)) (third (second n)))))
+          (check "  ...and leaves no lock" (not (zerop (run (list "readlink" (namestring lock)))))))
+        ;; two runs at once, and the lock of a run that is gone
+        (run (list "ln" "-s" "999999999@/nowhere/" (namestring lock)))
+        (let ((p (start "b")) (q (start "c")))
+          (check "bin/ci twice at once: both pass" (and (zerop (uiop:wait-process p)) (zerop (uiop:wait-process q))))
+          (check "  ...one after the other" (equal (mapcar #'second (notes)) '("in" "out" "in" "out")))
+          (check "  ...the second said it waited" (or (search "another run is going" (out "out-b")) (search "another run is going" (out "out-c"))))
+          (check "  ...a dead run's lock was taken" (or (search "a run that is gone" (out "out-b")) (search "a run that is gone" (out "out-c"))))))
+      (uiop:delete-directory-tree top :validate (lambda (d) (uiop:subpathp d (uiop:temporary-directory))) :if-does-not-exist :ignore)))
   (format t "~&kiln: ~:[~d failure(s)~;every test passed~]~%" (zerop fails) fails)
   (uiop:quit (if (zerop fails) 0 1)))

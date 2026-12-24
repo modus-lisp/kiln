@@ -12,7 +12,7 @@ chirp           main             09035dfaa8587718cb7b12cf8357958add296c41
 chord           master           767e8a913b041e3af7d4724792b46bbf3a2a7026
 cl-consensus    master           b077059ae972a92fe3ae51f5fc8fa00816755e52
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
-cl-nostr        master           e451b33714a6158777ed476325332d45a3272fbd
+cl-nostr        master           a15a0ce1f8ad1c04c536d6b74cc2a87c74e778cf
 cl-sev-snp      main             a17c5db659aaf64d4880cf034651f69436f3a936
 cl-smb          main             6f53fa28cb8b5b2f7606f7a3b88458bd8f8d0478
 cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0
@@ -24,7 +24,7 @@ dist            main             85a6412964cf86669ff93ec5cb366110546bb2b1
 folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-fat          main             7a6a75bbc9fd2290b4163f0148dfef40dc6f5d2d
 gesso           master           a8d3c1fb0148f51ca2c2885463aca35556ad8d7d
-glass           master           8937fcda79fb3badaa88734ab178410b170f971c
+glass           master           c03e13774f60a4e4a4cd01e7438715da4d80e925
 glass-apps      master           9151946b6bd63dc3b839c25f50a1e9925e93555b
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
 glass-webrtc    master           3429e0159c3ced5de33759013ad66d49b8fb4ea8
@@ -32,7 +32,7 @@ illatio         main             ac0a9f99c68459506b8749f87325e2594a816611
 json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           8d76433dff50eb26c03adfc202e3889ebd0dc3fb
 mill            master           fc68d84c3e37cf35efbced92f28d9f898893d561
-modus           main             06c8137b7467a536972d4e5f08c86d95c5d23b3e
+modus           main             a386989dbd9c9ee8a0cd3fad41cb8f796bc4e8f5
 modus-swank     main             fc38db545a310683b7b5ff1d7f4963bd2eb44c11
 natrium         master           894c8fd2b787470140ef14b39c5c5ecf9042f9fb
 operandi        main             e7b8e326fd0a30cf8b32495dc4d71011760356f0
@@ -52,7 +52,7 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             0816cb7df26ff9a965170627a80a2f6cdb85e64c
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             9e37fb32effda55ef4b91539c204b5a1e0543289
+vessel          main             9e3ac4bce89cc6b39fdc293819ae300e3f0a216f
 warp            master           1d13233ca1098c5ddc41e05a4d2034962225811c
 warren          master           17e4d581fa54a356eca5867c6dbbd99d014bf937
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

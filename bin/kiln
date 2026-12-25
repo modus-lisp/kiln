@@ -3650,7 +3650,7 @@ EOF
   # pc-uhci.lisp: the 2006-2010 Macs' internal keyboards are on one or the other); and the boot
   # card's CONFIG.TXT and PEAS (pc-files.lisp); the HD Audio speaker (pc-hda.lisp); and USB Ethernet
   # adapters: the CDC-ECM class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp)
-  for f in pc-ohci pc-uhci pc-files pc-hda pc-usb-net pc-usb-rtl8153; do
+  for f in pc-ohci pc-uhci pc-files pc-ata pc-hda pc-usb-net pc-usb-rtl8153; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
   # The sampling profiler (vessel kernel/net/bare-perf.lisp and its x86-64 sampler): (cpu-begin),
@@ -3702,7 +3702,7 @@ EOF
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   [[ -f $sys/src/pc-xhci.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "pc-xhci") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
-  for f in pc-ohci pc-uhci pc-files pc-hda pc-usb-net pc-usb-rtl8153; do
+  for f in pc-ohci pc-uhci pc-files pc-ata pc-hda pc-usb-net pc-usb-rtl8153; do
     [[ -f $sys/src/$f.lisp ]] && sed -i "s/(:file \"t420-x64\")))))/(:file \"$f\") (:file \"t420-x64\")))))/" "$sys/t420-desk.asd"
   done
   [[ -f $sys/src/bare-perf-x64.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "t420-x64") (:file "bare-perf") (:file "bare-perf-x64")))))/' "$sys/t420-desk.asd"

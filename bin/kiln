@@ -3188,23 +3188,25 @@ EOF
 }
 
 # t420_card IMG DIR PUBLIC WIFI REMOTE PAGE: what a person sees on IMG's partition beside the desk itself (vessel
-# src/pc-files.lisp): CONFIG.TXT, PEAS/, WIFI.BIN (the firmware), and unless PUBLIC the files the
-# desk writes, at their full size and each in one run -- it overwrites them in place and never
-# touches the filesystem: LOG.TXT, SEED.BIN (t420_seed's sector) and COMMAND.BIN (the rig's channel).
+# src/pc-files.lisp): CONFIG.TXT, PEAS/, WIFI.BIN (the firmware), and the files the desk writes, at
+# their full size and each in one run -- it overwrites them in place and never touches the
+# filesystem: LOG.TXT, DATA.IMG (its settings and files: a FAT32 volume of 40 MB, empty), and unless
+# PUBLIC SEED.BIN (t420_seed's sector) and COMMAND.BIN (the rig's channel).
 # REMOTE 1: the build can be reached from a browser, so CONFIG.TXT's template has those settings too
 t420_card() {
   local at="$1@@1048576" dir=$2 public=$3 wifi=$4 remote=${5:-0} page=${6:-} cfg f w; cfg=$(mktemp)
-  if [[ $public != 1 ]]; then
-    w=$(mktemp -d)
-    python3 - "$w" <<'PY' && mcopy -i "$at" "$w/LOG.TXT" "$w/SEED.BIN" "$w/COMMAND.BIN" ::/ || { rm -rf "$w" "$cfg"; return 1; }
-import os, sys
-w = sys.argv[1]
+  w=$(mktemp -d)
+  python3 - "$w" "$public" <<'PY' && mcopy -i "$at" "$w"/* ::/ || { rm -rf "$w" "$cfg"; return 1; }
+import os, subprocess, sys
+w, public = sys.argv[1:]
 open(w + '/LOG.TXT', 'wb').write((b'T4LOG %010d bytes, 0 writes: the desk has not started yet' % 0).ljust(511) + b'\n' * (2560 * 512 - 511))
-open(w + '/SEED.BIN', 'wb').write((b'T4SEED\0\0' + os.urandom(96)).ljust(512, b'\0'))
-open(w + '/COMMAND.BIN', 'wb').write(bytes(8192))
+if public != '1':
+    open(w + '/SEED.BIN', 'wb').write((b'T4SEED\0\0' + os.urandom(96)).ljust(512, b'\0'))
+    open(w + '/COMMAND.BIN', 'wb').write(bytes(8192))
+with open(w + '/DATA.IMG', 'wb') as f: f.truncate(40 << 20)
+subprocess.run(['mformat', '-i', w + '/DATA.IMG', '-F', '-c', '1', '-T', str(40 << 11), '-h', '64', '-s', '32', '-v', 'MODUS DATA', '::'], check=True)
 PY
-    rm -rf "$w"
-  fi
+  rm -rf "$w"
   [[ -z $wifi ]] || mcopy -i "$at" "$wifi" ::/WIFI.BIN || { rm -f "$cfg"; return 1; }
   if [[ -n $dir && -f $dir/CONFIG.TXT ]]; then cp "$dir/CONFIG.TXT" "$cfg"; else
     cat > "$cfg" <<'EOF'
@@ -3509,9 +3511,9 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       src/pc-files.lisp)
   --public            an image for anybody's machine: nothing controls it from outside and it
                       names no server (the card's CONFIG.TXT can).  No command channel, no log over UDP, no time server (the CMOS clock), and no SEED.BIN: the
-                      seed is the disk's SSH key, which everybody with the image would have, and
-                      a desk writes its log only to a disk that has one -- so this one
-                      writes to no disk.  With glass-webrtc/nostr-lean it can be reached from a browser,
+                      seed is the disk's SSH key, which everybody with the image would have.
+                      Its log and its data volume are on the stick or disk it was booted from,
+                      and it writes nowhere else.  With glass-webrtc/nostr-lean it can be reached from a browser,
                       which is off until the person at it turns it on (Settings, Remote), says
                       for whom and through which relays, and has moved the pointer enough for
                       the desk's key to be made from
@@ -3647,10 +3649,12 @@ EOF
   # ... and xHCI's keyboards and mice, for a PC newer than the T420 (vessel src/pc-xhci.lisp)
   [[ $x64 == 1 && -f $vessel/src/pc-xhci.lisp ]] && cp "$vessel/src/pc-xhci.lisp" "$sys/src/pc-xhci.lisp"
   # ... and OHCI's and UHCI's, the full-speed companions of older chipsets' EHCI (vessel src/pc-ohci.lisp,
-  # pc-uhci.lisp: the 2006-2010 Macs' internal keyboards are on one or the other); and the boot
-  # card's CONFIG.TXT and PEAS (pc-files.lisp); the HD Audio speaker (pc-hda.lisp); and USB Ethernet
-  # adapters: the CDC-ECM class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp)
-  for f in pc-ohci pc-uhci pc-files pc-ata pc-hda pc-usb-net pc-usb-rtl8153; do
+  # pc-uhci.lisp: the 2006-2010 Macs' internal keyboards are on one or the other); the boot
+  # card's CONFIG.TXT and PEAS (pc-files.lisp); the disk it was booted from (pc-disk.lisp), on IDE,
+  # SATA, NVMe or a USB stick; the HD Audio speaker (pc-hda.lisp); USB Ethernet adapters: the CDC-ECM
+  # class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp)
+  local pcf="pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153"
+  for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
   # The sampling profiler (vessel kernel/net/bare-perf.lisp and its x86-64 sampler): (cpu-begin),
@@ -3702,7 +3706,7 @@ EOF
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   [[ -f $sys/src/pc-xhci.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "pc-xhci") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
-  for f in pc-ohci pc-uhci pc-files pc-ata pc-hda pc-usb-net pc-usb-rtl8153; do
+  for f in $pcf; do
     [[ -f $sys/src/$f.lisp ]] && sed -i "s/(:file \"t420-x64\")))))/(:file \"$f\") (:file \"t420-x64\")))))/" "$sys/t420-desk.asd"
   done
   [[ -f $sys/src/bare-perf-x64.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "t420-x64") (:file "bare-perf") (:file "bare-perf-x64")))))/' "$sys/t420-desk.asd"
@@ -3998,7 +4002,7 @@ PY
     # THE DISK: GPT and one partition, FAT32, over all of it (375 MB, more for a big core): the loader,
     # MODUS.EFI and CORE.BIN, CONFIG.TXT and PEAS/, and the files the desk writes (t420_card).
     # Nothing is outside the filesystem
-    (cd "$modus" && SPARE_MB=24 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" 768000 > "$out/disk.log" 2>&1) \
+    (cd "$modus" && SPARE_MB=68 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" 768000 > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
     t420_card "$out_img" "$card" "$public" "$wifi_fw" \
       "$([[ " ${wsys[*]} " == *glass-webrtc* ]] && echo 1 || echo 0)" "$remote_page" || die "kiln t420: writing CONFIG.TXT and PEAS failed"

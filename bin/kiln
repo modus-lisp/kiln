@@ -3222,6 +3222,9 @@ PY
 # The windows open at the start, by their names in the menu
 #windows = Station Clock, Activity
 
+# How many of the screen's pixels make one of the desk's, each way: 1, 2, 3, or auto (by the panel's size)
+#scale = auto
+
 # "no" leaves the apps in the PEAS folder alone
 #peas = yes
 EOF
@@ -3653,7 +3656,7 @@ EOF
   # card's CONFIG.TXT and PEAS (pc-files.lisp); the disk it was booted from (pc-disk.lisp), on IDE,
   # SATA, NVMe or a USB stick; the HD Audio speaker (pc-hda.lisp); USB Ethernet adapters: the CDC-ECM
   # class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp)
-  local pcf="pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb pc-i2c-hid"
+  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb pc-i2c-hid"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done

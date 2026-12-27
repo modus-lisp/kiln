@@ -24,7 +24,7 @@ dist            main             85a6412964cf86669ff93ec5cb366110546bb2b1
 folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-fat          main             7a6a75bbc9fd2290b4163f0148dfef40dc6f5d2d
 gesso           master           a8d3c1fb0148f51ca2c2885463aca35556ad8d7d
-glass           master           bbdf99c9e9cfe4be662f19fca78de3691189f612
+glass           master           c10373271631894cd47eeec3998f795672cc19aa
 glass-apps      master           9151946b6bd63dc3b839c25f50a1e9925e93555b
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
 glass-webrtc    master           3429e0159c3ced5de33759013ad66d49b8fb4ea8
@@ -41,7 +41,7 @@ pagetree        master           59c328b7c585bf7c26098ddde095afb2415766b2
 pigment         master           b15579186128ee3c7343279aca5475cdef10d037
 png-pure        main             2b0bb2df14042045eef215ae0c5b3af804ae8bf0
 quill           master           32fcea64e40f5f5ff487d9a1d4f54a8257b48e1d
-reed            master           1d8a916a73342e635ef9a0d761b7fe952dc80e18
+reed            master           0ea52271c3b426848943a46ac0352e46bcc14302
 reel            master           e3c5509f424197429076b0e1222d3e381ec6b462
 scribe          master           c3483303a2a12b08dfa91a4cf52011065cab99e0
 seal            master           271a9786f641c9d906783bddc17763d65e1d109f

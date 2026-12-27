@@ -3821,7 +3821,12 @@ EOF
       cp "$src" "$tg/$f.lisp"
     done
     gcomp=$(board_gateway_extras "$tg" zero-gateway t420) || exit 1
-    printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ((:file \"tcp-conns\") (:file \"bare-sockets\") (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\")))" > "$tg/t420-gateway.asd"
+    # SSH into the desk and updates over it (vessel src/pc-update.lisp): conch's server on these sockets
+    local ucomp=""
+    if [[ $x64 == 1 && -f $vessel/src/pc-update.lisp && " ${wsys[*]} " == *" conch "* ]]; then
+      cp "$vessel/src/pc-update.lisp" "$tg/"; ucomp='(:file "pc-update")'
+    fi
+    printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ((:file \"tcp-conns\") (:file \"bare-sockets\") (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\") $ucomp))" > "$tg/t420-gateway.asd"
     (cd "$wdir" && tar cf t420-gateway.tar t420-gateway)
     wsys+=(t420-gateway)
     [[ $peas == 1 ]] && podlast+=(t420-gateway)

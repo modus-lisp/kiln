@@ -3659,8 +3659,16 @@ EOF
   # card's CONFIG.TXT and PEAS (pc-files.lisp); the disk it was booted from (pc-disk.lisp), on IDE,
   # SATA, NVMe or a USB stick; the HD Audio speaker (pc-hda.lisp); USB Ethernet adapters: the CDC-ECM
   # class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp); the desk on a DVI or HDMI
-  # monitor too (t420-dvi.lisp); an NVIDIA Kepler card at the size of its monitor (pc-nv, pc-kepler)
-  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk"
+  # monitor too (t420-dvi.lisp); an NVIDIA Kepler card at the size of its monitor (pc-nv, pc-kepler);
+  # Wi-Fi, set up in Settings and kept (t420-wifi-keep.lisp), over modus's station and its WPA2
+  # (wf-*.lisp: its copies below, before the driver that uses them), which are not in the bare image
+  if [[ $x64 == 1 && -f $vessel/src/t420-wifi-keep.lisp && -f $modus/net/wifi.lisp ]]; then
+    for f in aes sha1 ccm aes-keywrap wpa; do
+      { echo '(in-package :cl-user)'; cat "$modus/crypto/$f.lisp"; } > "$sys/src/wf-$f.lisp"; done
+    cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
+    cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
+  fi
+  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
@@ -3712,6 +3720,8 @@ EOF
      (:file "t420-remote") (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
+  # the Wi-Fi station's structures before the driver (t420-wifi) that sets their slots
+  [[ -f $sys/src/wf-station.lisp ]] && sed -i 's/(:file "t420-wifi")/(:file "wf-aes") (:file "wf-sha1") (:file "wf-ccm") (:file "wf-aes-keywrap") (:file "wf-wpa") (:file "wf-station") (:file "wf-handshake") &/' "$sys/t420-desk.asd"
   [[ -f $sys/src/pc-xhci.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "pc-xhci") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   for f in $pcf; do
     [[ -f $sys/src/$f.lisp ]] && sed -i "s/(:file \"t420-x64\")))))/(:file \"$f\") (:file \"t420-x64\")))))/" "$sys/t420-desk.asd"

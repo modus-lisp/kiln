@@ -524,6 +524,13 @@ firmware, so the desk needs no driver for that disk. With no data volume the des
 settings and installs in memory until the next restart: put what should stay in `CONFIG.TXT`
 and `PEAS/`.
 
+**Wi-Fi.** The desk drives Intel's Centrino Advanced-N 6205 (2.4 GHz; open and WPA2 networks).
+The card needs Intel's firmware, `iwlwifi-6000g2a-6.ucode` from linux-firmware, which is not in
+the image: put it on the card as `WIFI.BIN`, build with `--wifi-firmware=FILE`, or copy it to
+`/firmware/` on the data volume. Then pick a network under **Network** in the root menu. Networks
+joined there are remembered (as a key for that network, not the password). The cable is used while
+one is in; Wi-Fi takes over when it is pulled out.
+
 **Every pea, pushed to Blossom.** `kiln peas --each` builds one pea per repository, each in
 its own writer (`--jobs=N` at once) so a failure doesn't stop the rest, and uploads them to a Blossom server signed with a
 nostr key file (a hex secret key, mode 600):

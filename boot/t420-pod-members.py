@@ -30,7 +30,7 @@ MEMBERS = [  # name, dependencies, which desk files
     ('scribe', ['brotli-pure', 'cram'], lambda f: f.startswith('scribe/')),
     ('glass', ['scribe'], lambda f: f.startswith('glass-') and not f.startswith(('glass-wm-', 'glass-term'))),
     ('glass-wm', ['glass'], lambda f: f.startswith('glass-wm-')),
-    ('t420-board', ['glass'], lambda f: f in BOARD),
+    ('t420-board', ['glass'], lambda f: f in BOARD or f.startswith('wf-')),  # wf-: Wi-Fi's station, before its driver
     ('kiln-zero-ssh', [], lambda f: f == 'zero-ssh'),
     ('vessel-app', ['glass', 'glass-wm', 't420-board', 'kiln-zero-ssh'], lambda f: f == 'app'),
     ('reel-desk', [], lambda f: f.startswith('reel-')),  # reel's decoders, as the desk carries them (the reel library is a --with pea)

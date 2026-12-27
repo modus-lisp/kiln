@@ -3659,7 +3659,8 @@ EOF
   # card's CONFIG.TXT and PEAS (pc-files.lisp); the disk it was booted from (pc-disk.lisp), on IDE,
   # SATA, NVMe or a USB stick; the HD Audio speaker (pc-hda.lisp); USB Ethernet adapters: the CDC-ECM
   # class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp); the desk on a DVI or HDMI
-  # monitor too (t420-dvi.lisp); an NVIDIA Kepler card at the size of its monitor (pc-nv, pc-kepler);
+  # monitor too (t420-dvi.lisp); an NVIDIA Kepler card at the size of its
+  # monitor, with flips, a pointer and window moves of its own (pc-nv, pc-kepler);
   # Wi-Fi, set up in Settings and kept (t420-wifi-keep.lisp), over modus's station and its WPA2
   # (wf-*.lisp: its copies below, before the driver that uses them), which are not in the bare image
   if [[ $x64 == 1 && -f $vessel/src/t420-wifi-keep.lisp && -f $modus/net/wifi.lisp ]]; then
@@ -3668,7 +3669,7 @@ EOF
     cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
     cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
   fi
-  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk"
+  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done

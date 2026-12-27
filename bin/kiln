@@ -3659,8 +3659,8 @@ EOF
   # card's CONFIG.TXT and PEAS (pc-files.lisp); the disk it was booted from (pc-disk.lisp), on IDE,
   # SATA, NVMe or a USB stick; the HD Audio speaker (pc-hda.lisp); USB Ethernet adapters: the CDC-ECM
   # class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp); the desk on a DVI or HDMI
-  # monitor too (t420-dvi.lisp)
-  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb pc-i2c-hid t420-dvi"
+  # monitor too (t420-dvi.lisp); an NVIDIA Kepler card at the size of its monitor (pc-nv, pc-kepler)
+  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done

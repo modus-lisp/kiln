@@ -14,10 +14,13 @@
 ;;;; from, by its SHA-256.
 ;; Only reads what the writers wrote; no layer is used here, so trust does not come into it.
 (defun kpm-layer (pea plist)
-  "LAYER of PEA as PEA-BUILD's :LAYERS takes it: (PLIST . ((PATH . OCTETS) ...))."
-  (cons plist
-        (mapcar (lambda (rel) (cons rel (pea-entry pea (concatenate (quote string) (getf plist :root) rel))))
-                (pea-layer-files pea plist))))
+  "LAYER of PEA as PEA-BUILD's :LAYERS takes it: (PLIST . ((PATH . OCTETS) ...)).  Every entry below
+   its root, not PEA-LAYER-FILES: that names the library's files, and leaves out what the layer
+   keeps beside them (.packed/, its functions), without which nothing in it loads."
+  (let ((root (getf plist :root)) (files nil))
+    (dolist (e (pea-places pea) (cons plist (nreverse files)))
+      (when (%pea-prefix-p root (car e))
+        (push (cons (subseq (car e) (length root)) (pea-entry pea (car e))) files)))))
 
 (let ((merged nil))
   (dolist (name *names*)

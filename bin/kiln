@@ -3494,6 +3494,8 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       conch, the Terminal's SSH client, always is: (ssh "user@host") there;
                       so are fs-fat, for the data volume (a FAT filesystem on the disk's LUN 1),
                       and warren, the Files window over it.
+                      stage (--x64) adds Playground to the root menu, a scene of its on the whole
+                      screen, on a PC whose NVIDIA Kepler card draws the desk.
   --no-media          leave out Media: warp's player (with cassette's and reed's decoders) and
                       folio, which are in by default -- Media plays and shows what is on the data
                       volume (/Media/ when there is one), and Files opens files into it
@@ -3661,7 +3663,8 @@ EOF
   # class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp); the desk on a DVI or HDMI
   # monitor too (t420-dvi.lisp); an NVIDIA Kepler card at the size of its
   # monitor, with flips, a pointer and window moves of its own (pc-nv, pc-kepler), and its 3D engine
-  # (pc-kepler-gr, -asm, -3d, -compute, with a demo), its shaders written in Lisp (shader, pc-kepler-shader);
+  # (pc-kepler-gr, -asm, -3d, -compute, with a demo), its shaders written in Lisp (shader, pc-kepler-shader),
+  # and what a game calls (kiln-gpu: pc-kepler-gpu; pc-game, sound);
   # Wi-Fi, set up in Settings and kept (t420-wifi-keep.lisp), over modus's station and its WPA2
   # (wf-*.lisp: its copies below, before the driver that uses them), which are not in the bare image
   if [[ $x64 == 1 && -f $vessel/src/t420-wifi-keep.lisp && -f $modus/net/wifi.lisp ]]; then
@@ -3670,7 +3673,7 @@ EOF
     cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
     cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
   fi
-  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-gr pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo"
+  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-gr pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
@@ -3812,6 +3815,20 @@ EOF
     if [[ $peas == 1 ]]; then podlast+=(t420-media); else
       wtars+=(t420-media)
       t420_pieces "$out" "w$wi" "$wdir/t420-media.tar"
+      wi=$((wi + 1))
+    fi
+  fi
+  # A GAME ENGINE'S SCENE (--with=stage) on the desk's own GPU (vessel src/pc-kepler-gpu.lisp): stage's
+  # platform for a bare desk, its shaders in Lisp, its playground and that on the root menu
+  if [[ $x64 == 1 && " ${wsys[*]} " == *" stage "* && -f $vessel/src/t420-stage.lisp && -f $KILN_ROOT/stage/kiln/desk.lisp ]]; then
+    local ts="$wdir/t420-stage"; mkdir -p "$ts"
+    cp "$KILN_ROOT"/stage/kiln/{kiln,shaders,desk}.lisp "$KILN_ROOT/stage/demo/playground.lisp" "$vessel/src/t420-stage.lisp" "$ts/"
+    printf '%s\n' '(asdf:defsystem :t420-stage :serial t :components ((:file "kiln") (:file "shaders") (:file "desk") (:file "playground") (:file "t420-stage")))' > "$ts/t420-stage.asd"
+    (cd "$wdir" && tar cf t420-stage.tar t420-stage)
+    wsys+=(t420-stage)
+    if [[ $peas == 1 ]]; then podlast+=(t420-stage); else
+      wtars+=(t420-stage)
+      t420_pieces "$out" "w$wi" "$wdir/t420-stage.tar"
       wi=$((wi + 1))
     fi
   fi

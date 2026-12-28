@@ -3663,7 +3663,7 @@ EOF
   # class (pc-usb-net.lisp) and the RTL8153 (pc-usb-rtl8153.lisp); the desk on a DVI or HDMI
   # monitor too (t420-dvi.lisp); an NVIDIA Kepler card at the size of its
   # monitor, with flips, a pointer and window moves of its own (pc-nv, pc-kepler), and its 3D engine
-  # (pc-kepler-gr, -asm, -3d, -compute, with a demo), its shaders written in Lisp (shader, pc-kepler-shader),
+  # (pc-kepler-gr, its own processors' programs -falcon and -switch, -asm, -3d, -compute, with a demo), its shaders written in Lisp (shader, pc-kepler-shader),
   # and what a game calls (kiln-gpu: pc-kepler-gpu; pc-game, sound);
   # Wi-Fi, set up in Settings and kept (t420-wifi-keep.lisp), over modus's station and its WPA2
   # (wf-*.lisp: its copies below, before the driver that uses them), which are not in the bare image
@@ -3673,7 +3673,7 @@ EOF
     cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
     cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
   fi
-  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-gr pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound"
+  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done

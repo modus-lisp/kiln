@@ -3494,6 +3494,7 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       conch, the Terminal's SSH client, always is: (ssh "user@host") there;
                       so are fs-fat, for the data volume (a FAT filesystem on the disk's LUN 1),
                       and warren, the Files window over it.
+                      illatio (--x64) adds a language model on the desk's own GPU;
                       stage (--x64) adds Playground to the root menu, a scene of its on the whole
                       screen, on a PC whose NVIDIA Kepler card draws the desk.
   --no-media          leave out Media: warp's player (with cassette's and reed's decoders) and
@@ -3829,6 +3830,20 @@ EOF
     if [[ $peas == 1 ]]; then podlast+=(t420-stage); else
       wtars+=(t420-stage)
       t420_pieces "$out" "w$wi" "$wdir/t420-stage.tar"
+      wi=$((wi + 1))
+    fi
+  fi
+  # A LANGUAGE MODEL (--with=illatio) on the desk's own GPU: illatio's dense path with its kernels in Lisp
+  # (vessel src/pc-kepler-gpu.lisp runs them), and the desk's way to it (vessel src/t420-llm.lisp)
+  if [[ $x64 == 1 && " ${wsys[*]} " == *" illatio "* && -f $vessel/src/t420-llm.lisp && -f $KILN_ROOT/illatio/src/dense-kernels.lisp ]]; then
+    local tl="$wdir/t420-llm"; mkdir -p "$tl"
+    cp "$KILN_ROOT"/illatio/src/{d3d-dense,dense-kernels}.lisp "$vessel/src/t420-llm.lisp" "$tl/"
+    printf '%s\n' '(asdf:defsystem :t420-llm :serial t :components ((:file "d3d-dense") (:file "dense-kernels") (:file "t420-llm")))' > "$tl/t420-llm.asd"
+    (cd "$wdir" && tar cf t420-llm.tar t420-llm)
+    wsys+=(t420-llm)
+    if [[ $peas == 1 ]]; then podlast+=(t420-llm); else
+      wtars+=(t420-llm)
+      t420_pieces "$out" "w$wi" "$wdir/t420-llm.tar"
       wi=$((wi + 1))
     fi
   fi

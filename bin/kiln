@@ -3609,7 +3609,7 @@ EOF
   cp "$KILN_ROOT/glass/src/station-clock.lisp" "$sys/src/glass-station-clock.lisp"
   # THE WINDOW MANAGER: glass/wm-core (glass.wm without its server) -- vessel's app.lisp makes
   # the desk with it wherever the image has it, as the phone's and the Mac's do
-  for f in package chrome wm rack; do
+  for f in package chrome wm rack capture; do
     cp "$KILN_ROOT/glass/src/wm/$f.lisp" "$sys/src/glass-wm-$f.lisp"; done
   # the Terminal as a terminal: glass/term's VT grid and parser, quill as its line editor,
   # vessel's window over them (zero-term.lisp: nothing in it is the Zero's)
@@ -3678,7 +3678,7 @@ EOF
     cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
     cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
   fi
-  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-screenshot"
+  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-screenshot pc-film"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
@@ -3710,7 +3710,7 @@ EOF
                    (:file "threads")))
      (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer")
      (:file "glass-text") (:file "glass-desk") (:file "glass-desk-apps") (:file "glass-station-clock")
-     (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack")
+     (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack") (:file "glass-wm-capture")
      (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-data") (:file "t420-usb-audio") (:file "t420-wifi")
      (:file "t420-entropy") (:file "zero-ssh") (:file "app") (:file "t420-gpu")
      (:file "reel-packages")

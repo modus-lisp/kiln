@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""desk-linux OUT [CLAUDE] -- LINUX.IMG for the "Claude Code" window of the x64 desk (vessel src/pc-linux.lisp):
+"""desk-linux OUT [CLAUDE] [--tree=DIR]... -- LINUX.IMG for the "Claude Code" window of the x64 desk (vessel src/pc-linux.lisp):
 Claude Code's program for Linux/x86-64 (CLAUDE, by default the one installed here), bash, busybox and the
-libraries they want, from this machine.  LINUX.DAT, where its files stay, is any file of zeroes beside it, 256 MB or
+libraries they want, from this machine; and all that is in each DIR, where it is there.  LINUX.DAT, where its files stay, is any file of zeroes beside it, 256 MB or
 more.  Both go into the root directory of the desk's partition, each in one run of clusters."""
 import os, re, struct, subprocess, sys
 APPLETS = """sh ls cat tee uname expr env mkdir rm grep sed head tail wc sort find which id ps sleep date cp mv touch chmod dirname
@@ -16,18 +16,27 @@ def build(out, files):
         n = path.encode(); h += struct.pack("<4I", at, len(data), mode or 0o100644, len(n)) + n + b"\0" * (-len(n) & 3)
         body.append(data + b"\0" * (-len(data) & 4095)); at += len(body[-1])
     with open(out, "wb") as f: f.write(h + b"\0" * (-len(h) & 4095)); [f.write(b) for b in body]
+def tree(top):
+    """What is in the directory TOP, as BUILD wants it."""
+    for d, dirs, names in os.walk(top):
+        for n in sorted(names + [x for x in dirs if os.path.islink(os.path.join(d, x))]):
+            f = os.path.join(d, n); there = f[len(top.rstrip("/")):]
+            yield (os.readlink(f).encode(), there, 0o120777) if os.path.islink(f) else (f, there, None)
+        if not names and not dirs: yield (b"", d[len(top.rstrip("/")):] + "/.keep", None)
 def main():
-    if len(sys.argv) < 2: sys.exit(__doc__)
-    claude = os.path.realpath(sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/bin/claude"))
+    trees = [a[7:] for a in sys.argv[1:] if a.startswith("--tree=")]; args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if not args: sys.exit(__doc__)
+    claude = os.path.realpath(args[1] if len(args) > 1 else os.path.expanduser("~/.local/bin/claude"))
     programs = {"claude": claude, "bash": "/bin/bash", "busybox": "/usr/bin/busybox"}
     for p in programs.values():
         if not os.path.exists(p): sys.exit("desk-linux: there is no " + p)
     libs = sorted(set(re.findall(r"(/\S+) \(0x", subprocess.run(["ldd", *programs.values()], capture_output=True, text=True).stdout)))
     has = subprocess.run([programs["busybox"], "--list"], capture_output=True, text=True).stdout.split()
     text = lambda s, p: (s.encode(), p, None)
-    build(sys.argv[1], [(p, "/bin/" + n, 0o100755) for n, p in programs.items()] + [(l, "/lib64/" + os.path.basename(l) if "ld-linux" in l else l, 0o100755) for l in libs]
+    files = ([(p, "/bin/" + n, 0o100755) for n, p in programs.items()] + [(l, "/lib64/" + os.path.basename(l) if "ld-linux" in l else l, 0o100755) for l in libs]
           + [(b"busybox", "/bin/" + a, 0o120777) for a in APPLETS if a in has]
           + [text("root:x:0:0:root:/root:/bin/bash\nuser:x:1000:1000:user:/home:/bin/bash\n", "/etc/passwd"), text("passwd: files\nhosts: files dns\n", "/etc/nsswitch.conf"),
              text("nameserver 10.0.0.1\n", "/etc/resolv.conf"), text("", "/home/.keep"),
-             text("A project on a Modus desk.  There is no Linux here: Claude Code runs in a process of its own, and a Lisp function answers each of its\nsystem calls.  It has bash and busybox, reaches Anthropic and nobody else, and /home and /work are kept on the disk.\n", "/work/README.md")])
+             text("A project on a Modus desk.  There is no Linux here: Claude Code runs in a process of its own, and a Lisp function answers each of its\nsystem calls.  It has bash and busybox, reaches whom the window's settings allow, and /home and /work are kept on the disk.\n", "/work/README.md")])
+    build(args[0], [f for f in files if f[1] not in {f[1] for t in trees for f in tree(t)}] + list({f[1]: f for t in trees for f in tree(t)}.values()))
 if __name__ == "__main__": main()

@@ -3885,6 +3885,21 @@ EOF
     fi
     # glass's DM bot does its crypto on a thread of its own: the x64 image with threads
     [[ $x64 == 1 ]] && export MODUS_X64_THREADS=1
+    # CLAUDE CODE in a window (vessel src/pc-linux.lisp), a Linux program in a space of its own (modus
+    # docs/spaces.md), over the sockets and the disk files above.  Its programs are not in the image:
+    # kiln/bin/desk-linux makes the file, and a disk without one has no such window.
+    if [[ $x64 == 1 && -n $ucomp && -f $vessel/src/pc-linux.lisp && -f $mnet/x64-linux-disk.lisp ]]; then
+      local tx="$wdir/t420-linux"; mkdir -p "$tx"
+      cp "$mnet"/x64-{spaces,linux,linux-net,linux-disk}.lisp "$vessel/src/pc-linux.lisp" "$tx/"
+      printf '%s\n' '(asdf:defsystem :t420-linux :serial t :components ((:file "x64-spaces") (:file "x64-linux") (:file "x64-linux-net") (:file "x64-linux-disk") (:file "pc-linux")))' > "$tx/t420-linux.asd"
+      (cd "$wdir" && tar cf t420-linux.tar t420-linux)
+      wsys+=(t420-linux)
+      if [[ $peas == 1 ]]; then podlast+=(t420-linux); else
+        wtars+=(t420-linux)
+        t420_pieces "$out" "w$wi" "$wdir/t420-linux.tar"
+        wi=$((wi + 1))
+      fi
+    fi
   fi
   # warp's media player decodes on threads of its own (warp-media's engine): the x64 image with
   # threads, as for the gateway

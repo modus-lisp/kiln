@@ -10,7 +10,7 @@ cairn           master           b2f7d27f7586be6cd78fb3e55d2abd1dc98d8c4b
 cassette        master           a314924169fe1d200c9409a477ddae53dc8a2fae
 chirp           main             09035dfaa8587718cb7b12cf8357958add296c41
 chord           master           767e8a913b041e3af7d4724792b46bbf3a2a7026
-cl-consensus    master           b077059ae972a92fe3ae51f5fc8fa00816755e52
+cl-consensus    master           bf119d8a2f70edd011024d9c836997d7d2920e35
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
 cl-nostr        master           a15a0ce1f8ad1c04c536d6b74cc2a87c74e778cf
 cl-sev-snp      main             a17c5db659aaf64d4880cf034651f69436f3a936
@@ -25,7 +25,7 @@ folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-ext4         main             86accce110d0cfbfa376680bdedca1ee261c4341
 fs-fat          main             7a6a75bbc9fd2290b4163f0148dfef40dc6f5d2d
 gesso           master           a8d3c1fb0148f51ca2c2885463aca35556ad8d7d
-glass           master           dd0156ac1958c522fadf4c346ece5ceb0268badf
+glass           master           aa625f078be46571c083fc992a09936b404c8bd7
 glass-apps      master           9151946b6bd63dc3b839c25f50a1e9925e93555b
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
 glass-webrtc    master           3429e0159c3ced5de33759013ad66d49b8fb4ea8
@@ -53,7 +53,7 @@ spool           master           37c303da5d8f86087bb2dee17fc99bf385b52afb
 stage           main             eef665213ebd38b138390f9585bc0e9872d5709a
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             d215552dac8f68dccfd13096b4043a214521ceb7
+vessel          main             d444898d6707aede0094147db3b64df57f32d80d
 warp            master           6a9771dd64664d132c7e193191eb2c207909350d
 warren          master           17e4d581fa54a356eca5867c6dbbd99d014bf937
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

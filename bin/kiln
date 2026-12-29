@@ -3739,7 +3739,7 @@ EOF
   [[ -f $sys/src/bare-perf-x64.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "t420-x64") (:file "bare-perf") (:file "bare-perf-x64")))))/' "$sys/t420-desk.asd"
   (cd "$out" && tar cf t420-desk.tar t420-desk)
   cp "$KILN_ROOT/scribe/fonts/LiberationSans-Regular.ttf" "$KILN_ROOT/scribe/fonts/LiberationSans-Bold.ttf" \
-     "$KILN_ROOT/scribe/fonts/LiberationMono-Regular.ttf" "$out/"
+     "$KILN_ROOT/scribe/fonts/LiberationMono-Regular.ttf" "$KILN_ROOT/scribe/fonts/Twemoji.ttf" "$out/"
   python3 - "$out" <<'EOF'
 import os, sys
 out = sys.argv[1]
@@ -3754,7 +3754,7 @@ def pieces(name, src):
         entries.append('("%s/%s" %d %d)' % (name, fn, len(chunk), h))
     open(os.path.join(out, name + ".lisp"), "w").write("(" + " ".join(entries) + ")")
 pieces("tar", "t420-desk.tar"); pieces("regular", "LiberationSans-Regular.ttf"); pieces("bold", "LiberationSans-Bold.ttf")
-pieces("mono", "LiberationMono-Regular.ttf")
+pieces("mono", "LiberationMono-Regular.ttf"); pieces("emoji", "Twemoji.ttf")
 EOF
   # THE LIBRARIES (--with, conch always): their closure, dependencies first, one tarball each
   # (kiln zero's resolver), installed after the desk -- t420-entropy.lisp must be there before
@@ -3977,6 +3977,8 @@ EOF
     # (3.3 MB), so serif, italic and bold text have theirs.  The directories name nothing, so
     # a script's fallback face (Noto, not shipped here) is a quiet miss, not an unbound variable.
     echo "(progn (setq scribe::*fonts-dir* (pathname \"/fonts/\") scribe::*corpus-dir* (pathname \"/fonts/\")) (setf (gethash (list :sans :regular :roman) scribe::*font-cache*) glass::*font-regular* (gethash (list :sans :bold :roman) scribe::*font-cache*) glass::*font-bold* (gethash (list :mono :regular :roman) scribe::*font-cache*) *kiln-mono-font*) :faces)"
+    # emoji (1.5 MB), for the terminal and whatever else asks scribe for a face that has a character
+    echo "(let ((emoji (kz-fetch \"$base\" (quote $(cat "$out/emoji.lisp"))))) (unless emoji (error \"t420: the emoji font did not arrive\")) (setf (gethash \"Twemoji.ttf\" scribe::*fallback-cache*) (scribe:open-font emoji)) :emoji)"
     if [[ " ${wsys[*]} " == *" loom/glass "* ]]; then
       while read -r fam wt st face; do
         t420_pieces "$out" "face-$face" "$KILN_ROOT/scribe/fonts/$face.ttf"

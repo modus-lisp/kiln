@@ -11,7 +11,10 @@ export HOME=/home USER=user WINEPREFIX=/wine WINEDLLOVERRIDES="mscoree,mshtml=" 
 mkdir -p /home /run/u; chmod 700 /run/u
 apk add wine font-dejavu xkeyboard-config >/tmp/apk.log 2>&1 || { tail -n 5 /tmp/apk.log; exit 1; }
 rm -rf /usr/lib/wine/i386-windows                                                          # before C: is made, or it has them too
-wineboot -i >/dev/null 2>&1 && wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland /f >/dev/null; wineserver -w
+wineboot -i >/dev/null 2>&1 && wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland /f >/dev/null
+# not at every start: the menu's entries, and drivers of USB, game pads and Bluetooth, which are not there
+wine reg add 'HKCU\Software\Wine\DllOverrides' /v winemenubuilder.exe /d '' /f >/dev/null
+for s in winebus wineusb winehid winebth; do wine reg add "HKLM\System\CurrentControlSet\Services\\$s" /v Start /t REG_DWORD /d 4 /f >/dev/null; done; wineserver -w
 wine cmd /c ver; wineserver -w
 """
 def alpine(root):

@@ -153,6 +153,7 @@
 ;; they are heap objects the snapshot carries.
 (glass::default-font)
 (glass::default-font t)
+(glass:other-font)
 (dolist (f scribe::*face-files*)
   (scribe::%open-face (first f)))
 

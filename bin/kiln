@@ -2788,9 +2788,9 @@ EOF
 EOF
   # a PLAIN tar: the board's installer does not find the .asd inside a .tar.gz
   (cd "$out" && tar cf kiln-zero.tar kiln-zero)
-  cp "$KILN_ROOT/scribe/fonts/LiberationSans-Regular.ttf" "$KILN_ROOT/scribe/fonts/LiberationSans-Bold.ttf" "$out/"
+  cp "$KILN_ROOT/scribe/fonts/Go-Regular.ttf" "$KILN_ROOT/scribe/fonts/Go-Bold.ttf" "$out/"
   # the Terminal's monospace face (vessel/src/app.lisp *KILN-MONO-FONT*), loaded into a core beside them
-  cp "$KILN_ROOT/scribe/fonts/LiberationMono-Regular.ttf" "$out/"
+  cp "$KILN_ROOT/scribe/fonts/Go-Mono.ttf" "$out/"
   # the clips, one manifest each: clip-<name>.<ext> -> pieces in clip-<name>/
   if [[ $media == 1 ]]; then
     for f in "$ROOT"/media/*; do [[ -f $f ]] && cp "$f" "$out/clip-$(basename "$f")"; done
@@ -2809,8 +2809,8 @@ def pieces(name, src):
         entries.append('("%s/%s" %d %d)' % (name, fn, len(chunk), h))
     open(os.path.join(out, name + ".lisp"), "w").write("(" + " ".join(entries) + ")")
 pieces("tar", "kiln-zero.tar")
-pieces("regular", "LiberationSans-Regular.ttf")
-pieces("bold", "LiberationSans-Bold.ttf")
+pieces("regular", "Go-Regular.ttf")
+pieces("bold", "Go-Bold.ttf")
 for f in sorted(os.listdir(out)):
     if f.startswith("clip-"): pieces(f[:-len(os.path.splitext(f)[1])] if "." in f else f, f)
 EOF
@@ -3031,7 +3031,7 @@ EOF
     # grows to 0x20000000 (boot-rpi-cl.lisp's memory map); the board image reads guest RAM
     # only below 0x30000000, and a font past it reads back as something else ("not an sfnt")
     local tar_base=0x20000000
-    local reg=$out/LiberationSans-Regular.ttf bold=$out/LiberationSans-Bold.ttf
+    local reg=$out/Go-Regular.ttf bold=$out/Go-Bold.ttf
     local fa=$tar_base fb l sz
     for l in "${loads[@]}"; do
       sz=$(stat -L -c %s "$w/tars/${l#--load=}.tar") || die "kiln zero: no tarball for ${l#--load=}"
@@ -3056,7 +3056,7 @@ EOF
     # THE ROOTS a relay's certificate chains to: a board has no /etc/ssl, and a file call there
     # halts the core.  This machine's bundle, parsed into the core (kiln-zero-boot SET-CA-PEM).
     # the Terminal's monospace face, 3 MB past the fonts (clear of the CA bundle below)
-    local mono=$out/LiberationMono-Regular.ttf ma=$(( fb + 3145728 ))
+    local mono=$out/Go-Mono.ttf ma=$(( fb + 3145728 ))
     local -a monoblob=(--blob="$mono@$ma")
     local -a monoform=(--form="(progn (setf cl-user::*kiln-mono-font* (scribe:open-font (ramv $ma $(stat -c %s "$mono")))) :mono)")
     local -a cablob=() caform=()
@@ -3601,15 +3601,15 @@ USAGE
 (defun font-descent (font) (cdr (assoc "descent" (parse-hhea font) :test #'string=)))
 (defun font-line-gap (font) (cdr (assoc "lineGap" (parse-hhea font) :test #'string=)))
 EOF
-  for f in packages wordlist record framebuffer clipboard text desk; do
+  for f in packages wordlist record framebuffer clipboard text openlook look desk; do
     cp "$KILN_ROOT/glass/src/$f.lisp" "$sys/src/glass-$f.lisp"; done
-  # the desk's standard apps (glass/desk-apps): Paint, and the Clock and Notes the desk has its own of
+  # the desk's standard apps (glass/desk-apps): Clock, Notes and Paint
   cp "$KILN_ROOT/glass/src/desk-apps.lisp" "$sys/src/glass-desk-apps.lisp"
-  # and glass's Station Clock (its sweep shows any hitch in the desk's loop)
+  # and glass's Station Clock (its sweep shows any hitch in the desk's loop), whose bars and discs draw the Clock too
   cp "$KILN_ROOT/glass/src/station-clock.lisp" "$sys/src/glass-station-clock.lisp"
   # THE WINDOW MANAGER: glass/wm-core (glass.wm without its server) -- vessel's app.lisp makes
   # the desk with it wherever the image has it, as the phone's and the Mac's do
-  for f in package chrome wm rack capture; do
+  for f in package chrome workspace wm rack capture; do
     cp "$KILN_ROOT/glass/src/wm/$f.lisp" "$sys/src/glass-wm-$f.lisp"; done
   # the Terminal as a terminal: glass/term's VT grid and parser, quill as its line editor,
   # vessel's window over them (zero-term.lisp: nothing in it is the Zero's)
@@ -3678,7 +3678,7 @@ EOF
     cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
     cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
   fi
-  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-screenshot pc-film"
+  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-screenshot pc-film pc-look"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
@@ -3709,8 +3709,8 @@ EOF
                    (:file "otl") (:file "hint") (:file "metrics") (:file "match") (:file "color")
                    (:file "threads")))
      (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer") (:file "glass-clipboard")
-     (:file "glass-text") (:file "glass-desk") (:file "glass-desk-apps") (:file "glass-station-clock")
-     (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-wm") (:file "glass-wm-rack") (:file "glass-wm-capture")
+     (:file "glass-text") (:file "glass-openlook") (:file "glass-look") (:file "glass-desk") (:file "glass-station-clock") (:file "glass-desk-apps")
+     (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-workspace") (:file "glass-wm-wm") (:file "glass-wm-rack") (:file "glass-wm-capture")
      (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-data") (:file "t420-usb-audio") (:file "t420-wifi")
      (:file "t420-entropy") (:file "zero-ssh") (:file "app") (:file "t420-gpu")
      (:file "reel-packages")
@@ -3738,8 +3738,8 @@ EOF
   done
   [[ -f $sys/src/bare-perf-x64.lisp ]] && sed -i 's/(:file "t420-x64")))))/(:file "t420-x64") (:file "bare-perf") (:file "bare-perf-x64")))))/' "$sys/t420-desk.asd"
   (cd "$out" && tar cf t420-desk.tar t420-desk)
-  cp "$KILN_ROOT/scribe/fonts/LiberationSans-Regular.ttf" "$KILN_ROOT/scribe/fonts/LiberationSans-Bold.ttf" \
-     "$KILN_ROOT/scribe/fonts/LiberationMono-Regular.ttf" "$KILN_ROOT/scribe/fonts/Twemoji.ttf" "$out/"
+  # the desk is written in the Go fonts; the Liberation faces are for web pages, and for what Go has no glyph of
+  cp "$KILN_ROOT"/scribe/fonts/{Go-Regular,Go-Bold,Go-Mono,LiberationSans-Regular,LiberationSans-Bold,LiberationMono-Regular,Twemoji}.ttf "$out/"
   python3 - "$out" <<'EOF'
 import os, sys
 out = sys.argv[1]
@@ -3753,8 +3753,9 @@ def pieces(name, src):
         open(os.path.join(d, fn), "wb").write(chunk)
         entries.append('("%s/%s" %d %d)' % (name, fn, len(chunk), h))
     open(os.path.join(out, name + ".lisp"), "w").write("(" + " ".join(entries) + ")")
-pieces("tar", "t420-desk.tar"); pieces("regular", "LiberationSans-Regular.ttf"); pieces("bold", "LiberationSans-Bold.ttf")
-pieces("mono", "LiberationMono-Regular.ttf"); pieces("emoji", "Twemoji.ttf")
+pieces("tar", "t420-desk.tar"); pieces("regular", "Go-Regular.ttf"); pieces("bold", "Go-Bold.ttf")
+pieces("mono", "Go-Mono.ttf"); pieces("emoji", "Twemoji.ttf")
+for n in ("LiberationSans-Regular", "LiberationSans-Bold", "LiberationMono-Regular"): pieces("face-" + n, n + ".ttf")
 EOF
   # THE LIBRARIES (--with, conch always): their closure, dependencies first, one tarball each
   # (kiln zero's resolver), installed after the desk -- t420-entropy.lisp must be there before
@@ -3975,10 +3976,20 @@ EOF
     # SCRIBE'S FACES, as boot/ios-world.lisp gives the phone them: scribe opens a face by path
     # into its source tree (*FONTS-DIR*, which ASDF computed -- on the T420 it was not even
     # bound), so MATCH-FONT found no face and Web (weft) drew pages with no text.  The faces
-    # glass already holds go into scribe's cache; with Web, the other nine Liberation faces too
+    # glass already holds go into scribe's cache, under their own name (Files draws through gesso, which asks
+    # for "Go"), and three Liberation faces, which are what a page's sans-serif and monospace are and what glass
+    # and the terminal draw a character from that Go has none of; with Web, the other nine Liberation faces too
     # (3.3 MB), so serif, italic and bold text have theirs.  The directories name nothing, so
     # a script's fallback face (Noto, not shipped here) is a quiet miss, not an unbound variable.
-    echo "(progn (setq scribe::*fonts-dir* (pathname \"/fonts/\") scribe::*corpus-dir* (pathname \"/fonts/\")) (setf (gethash (list :sans :regular :roman) scribe::*font-cache*) glass::*font-regular* (gethash (list :sans :bold :roman) scribe::*font-cache*) glass::*font-bold* (gethash (list :mono :regular :roman) scribe::*font-cache*) *kiln-mono-font*) :faces)"
+    echo "(progn (setq scribe::*fonts-dir* (pathname \"/fonts/\") scribe::*corpus-dir* (pathname \"/fonts/\")) (setf (gethash (list :go :regular :roman) scribe::*font-cache*) glass::*font-regular* (gethash (list :go :bold :roman) scribe::*font-cache*) glass::*font-bold* (gethash (list :go-mono :regular :roman) scribe::*font-cache*) *kiln-mono-font*) :faces)"
+    while read -r fam wt face; do
+      echo "(let ((b (kz-fetch \"$base\" (quote $(cat "$out/face-$face.lisp"))))) (unless b (error \"t420: $face did not arrive\")) (setf (gethash (list :$fam :$wt :roman) scribe::*font-cache*) (scribe:open-font b)) :$face)"
+    done <<'FACES'
+sans regular LiberationSans-Regular
+sans bold LiberationSans-Bold
+mono regular LiberationMono-Regular
+FACES
+    echo "(progn (setf glass::*font-other* (gethash (list :sans :regular :roman) scribe::*font-cache*)) (let ((v (and (find-package \"GLASS-TERM\") (find-symbol \"*SPARE-FONT*\" \"GLASS-TERM\")))) (when v (setf (symbol-value v) (gethash (list :mono :regular :roman) scribe::*font-cache*)))) (setf scribe::*hinted-cache-limit* 512) :other-faces)"
     # emoji (1.5 MB), for the terminal and whatever else asks scribe for a face that has a character
     echo "(let ((emoji (kz-fetch \"$base\" (quote $(cat "$out/emoji.lisp"))))) (unless emoji (error \"t420: the emoji font did not arrive\")) (setf (gethash \"Twemoji.ttf\" scribe::*fallback-cache*) (scribe:open-font emoji)) :emoji)"
     if [[ " ${wsys[*]} " == *" loom/glass "* ]]; then
@@ -4008,9 +4019,9 @@ FACES
     # Settings and the panes 12 and 13, regular and bold -- measured: 318 glyphs drawn cold there
     # in one session, 9 ms each on the T420, so a pane's first view stalled ~0.5 s; bold also at
     # the regular sizes),
-    # the Clock's digits at 40; the VT Terminal's Liberation Mono at 14) are rasterized here at each of the four quarter-pixel positions
+    # the Clock's digits at 40; the VT Terminal's Go Mono at 14) are rasterized here at each of the four quarter-pixel positions
     # glass caches a glyph at (glass/text.lisp %GLYPH-ENTRY), and the cache ships in the core.
-    echo '(let ((n 0)) (flet ((warm (chars size font) (dotimes (i (length chars)) (let ((gid (scribe:font-glyph-index font (char-code (char chars i))))) (dotimes (q 4) (glass::%glyph-entry font gid size q) (incf n)))))) (let ((ascii (make-string 95))) (dotimes (i 95) (setf (char ascii i) (code-char (+ 32 i)))) (dolist (sz (list 12 13 14 16 17)) (warm ascii sz (glass:default-font))) (dolist (sz (list 12 13 14 16 17 22)) (warm ascii sz (glass:default-font t))) (warm "0123456789:" 40 (glass:default-font)) (warm ascii 14 *kiln-mono-font*))) n)'
+    echo '(let ((n 0)) (flet ((warm (chars size font) (dotimes (i (length chars)) (let ((gid (scribe:font-glyph-index font (char-code (char chars i))))) (dotimes (q 4) (glass::%glyph-entry font gid size q) (incf n)))))) (let ((ascii (make-string 95))) (dotimes (i 95) (setf (char ascii i) (code-char (+ 32 i)))) (dolist (sz (list 11 12 13 14 16 17)) (warm ascii sz (glass:default-font))) (dolist (sz (list 12 13 14 16 17 22)) (warm ascii sz (glass:default-font t))) (warm "0123456789:" 40 (glass:default-font)) (warm ascii 14 *kiln-mono-font*))) (scribe:clear-hint-caches) n)'
     # (--x64: the desk finds its files on the disk, vessel src/pc-files.lisp)
     [[ $x64 == 1 ]] || echo "(progn (setq *t4-log-lba* $log_lba *t4-cmd-lba* $((log_lba + 2560))) :log-lba)"
     [[ $public == 0 ]] || echo '(progn (setq *t4-remote-control* nil *t4-remote-default* nil *t4-remote-on* nil *t4-ntp-server* nil *t4-log-udp* nil *kiln-time-zone* 0) :public)'

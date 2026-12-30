@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""desk-windows OUT [DIR] -- WINDOWS.IMG for the "space/windows" window of the x64 desk (vessel src/pc-linux.lisp): Alpine Linux
+with Wine, for 64-bit programs, whose C: is made, and draws by Wayland.  It goes into the root directory of the desk's partition
+beside LINUX.DAT, where /wine and /home stay, as desk-linux's LINUX.IMG does (or: ssh desk put-windows BYTES < OUT).
+The files are fetched from Alpine's server and put together in DIR (by default one that is gone afterwards), by this user:
+it wants a Linux/x86-64 with user namespaces, and 1 GB."""
+import hashlib, importlib.machinery, importlib.util, os, shutil, subprocess, sys, tarfile, tempfile, urllib.request
+VERSION = "3.25.1"; SITE = "https://dl-cdn.alpinelinux.org/alpine/v" + VERSION.rsplit(".", 1)[0]
+PREFIX = r"""
+export HOME=/home USER=user WINEPREFIX=/wine WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all XDG_RUNTIME_DIR=/run/u PATH=/usr/bin:/bin:/usr/sbin:/sbin
+mkdir -p /home /run/u; chmod 700 /run/u
+apk add wine font-dejavu xkeyboard-config >/tmp/apk.log 2>&1 || { tail -n 5 /tmp/apk.log; exit 1; }
+rm -rf /usr/lib/wine/i386-windows                                                          # before C: is made, or it has them too
+wineboot -i >/dev/null 2>&1 && wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland /f >/dev/null; wineserver -w
+wine cmd /c ver; wineserver -w
+"""
+def alpine(root):
+    name = "alpine-minirootfs-%s-x86_64.tar.gz" % VERSION; url = SITE + "/releases/x86_64/" + name
+    data = urllib.request.urlopen(url, timeout=120).read(); want = urllib.request.urlopen(url + ".sha256", timeout=60).read().split()[0].decode()
+    if hashlib.sha256(data).hexdigest() != want: sys.exit("desk-windows: %s is not what its sum says" % name)
+    with open(root + ".tar.gz", "wb") as f: f.write(data)
+    os.mkdir(root); subprocess.check_call(["tar", "xzf", root + ".tar.gz", "-C", root])
+    with open(root + "/etc/apk/repositories", "w") as f: f.write("%s/main\n%s/community\n" % (SITE, SITE))
+    with open(root + "/etc/passwd", "a") as f: f.write("user:x:1000:1000:user:/home:/bin/sh\n")
+def inside(root, script):
+    """SCRIPT by the shell in ROOT, as root of a user namespace"""
+    with open(root + "/tmp/make.sh", "w") as f: f.write(script)
+    r = subprocess.run(["unshare", "-rmpf", "sh", "-c", """cp /etc/resolv.conf "$0"/etc/ && for d in null zero urandom random; do touch "$0"/dev/$d; mount --bind /dev/$d "$0"/dev/$d; done
+mount -t proc proc "$0"/proc; mkdir -p "$0"/dev/shm; mount -t tmpfs t "$0"/dev/shm; exec "$(command -v chroot || echo /usr/sbin/chroot)" "$0" /bin/sh /tmp/make.sh""", root], timeout=900, capture_output=True, text=True)
+    if r.returncode or "Windows" not in r.stdout: sys.exit("desk-windows: Wine's C: was not made\n" + r.stdout[-1500:] + r.stderr[-1500:])
+    print(r.stdout.strip())
+def trim(root):
+    """what no program here needs is left out, and what C: has a copy of is a link: C: is kept on the desk's disk, 2 MB instead of 46"""
+    for d in "/tmp", "/run/u", "/var/cache/apk", "/home/.cache":
+        shutil.rmtree(root + d, True)
+    os.mkdir(root + "/tmp")
+    for d in "null", "zero", "urandom", "random": os.path.exists(root + "/dev/" + d) and os.remove(root + "/dev/" + d)
+    for n in os.listdir(root + "/usr/lib"):
+        if n.startswith(("libLLVM", "libgallium")): os.remove(root + "/usr/lib/" + n)          # 3D without a graphics card's help
+    sizes = {}
+    for d, _, names in os.walk(root + "/usr"):
+        for f in (os.path.join(d, n) for n in names):
+            if not os.path.islink(f): sizes.setdefault(os.path.getsize(f), []).append(f)
+    read = lambda p: open(p, "rb").read()
+    for d, _, names in os.walk(root + "/wine"):
+        for f in (os.path.join(d, n) for n in names):
+            if os.path.islink(f) or not os.path.getsize(f): continue
+            same = next((g for g in sizes.get(os.path.getsize(f), []) if read(g) == read(f)), None)
+            if same: os.remove(f); os.symlink(same[len(root):], f)
+    with open(root + "/wine/.update-timestamp", "w") as f: f.write("disable")                 # Wine's update would follow the links and delete its own files
+def main():
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"): sys.exit(__doc__)
+    loader = importlib.machinery.SourceFileLoader("desk_linux", os.path.join(os.path.dirname(os.path.realpath(__file__)), "desk-linux"))
+    sys.dont_write_bytecode = True; spec = importlib.util.spec_from_loader("desk_linux", loader); linux = importlib.util.module_from_spec(spec); loader.exec_module(linux)
+    top = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(sys.argv[1]))); os.makedirs(top, exist_ok=True); root = top + "/root"
+    try:
+        alpine(root); inside(root, PREFIX); trim(root)
+        linux.build(sys.argv[1], [(b"" if p.endswith("/.keep") and isinstance(d, bytes) else d, p, m) for d, p, m in linux.tree(root)])
+        print("%s: %d MB" % (sys.argv[1], os.path.getsize(sys.argv[1]) >> 20))
+    finally:
+        if len(sys.argv) < 3: shutil.rmtree(top, True)
+if __name__ == "__main__": main()

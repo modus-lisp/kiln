@@ -3873,6 +3873,8 @@ EOF
     local ucomp=""
     if [[ $x64 == 1 && -f $vessel/src/pc-update.lisp && " ${wsys[*]} " == *" conch "* ]]; then
       cp "$vessel/src/pc-update.lisp" "$tg/"; ucomp='(:file "pc-update")'
+      # the desk's own partition made larger while it runs
+      [[ -f $vessel/src/pc-partition.lisp ]] && { cp "$vessel/src/pc-partition.lisp" "$tg/"; ucomp+=' (:file "pc-partition")'; }
     fi
     printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ((:file \"tcp-conns\") (:file \"bare-sockets\") (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\") $ucomp))" > "$tg/t420-gateway.asd"
     (cd "$wdir" && tar cf t420-gateway.tar t420-gateway)

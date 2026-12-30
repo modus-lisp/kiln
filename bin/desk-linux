@@ -31,13 +31,6 @@ def alpine(top, packages):
     l = importlib.machinery.SourceFileLoader("desk_windows", os.path.join(os.path.dirname(os.path.realpath(__file__)), "desk-windows")); w = importlib.util.module_from_spec(importlib.util.spec_from_loader(l.name, l)); l.exec_module(w)
     w.alpine(top); w.inside(top, "export PATH=/usr/bin:/bin:/usr/sbin:/sbin; apk add %s >/tmp/apk.log 2>&1 || { tail -n 5 /tmp/apk.log; exit 1; }; echo Windows" % " ".join(packages))
     for d in "/tmp", "/var/cache/apk", "/proc", "/sys", "/dev", "/run", "/home", "/media", "/mnt": shutil.rmtree(top + d, True)
-    os.makedirs(top + "/usr/local/bin", exist_ok=True)
-    with open(top + "/usr/local/bin/apk", "w") as f: f.write("""#!/bin/sh
-# what changes the system does not ask for root here
-for a; do case "$a" in -*) ;; add|del|update|upgrade) exec /sbin/apk --usermode "$@";; *) break;; esac; done
-exec /sbin/apk "$@"
-""")
-    os.chmod(top + "/usr/local/bin/apk", 0o755)
 def main():
     trees = [a[7:] for a in sys.argv[1:] if a.startswith("--tree=")]; args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not args: sys.exit(__doc__)

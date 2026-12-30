@@ -3890,8 +3890,8 @@ EOF
     # kiln/bin/desk-linux makes the file, and a disk without one has no such window.
     if [[ $x64 == 1 && -n $ucomp && -f $vessel/src/pc-linux.lisp && -f $mnet/x64-linux-disk.lisp ]]; then
       local tx="$wdir/t420-linux"; mkdir -p "$tx"
-      cp "$mnet"/x64-{spaces,linux,linux-net,linux-disk,linux-wayland}.lisp "$vessel"/src/{qr,pc-linux}.lisp "$tx/"
-      printf '%s\n' '(asdf:defsystem :t420-linux :serial t :components ((:file "x64-spaces") (:file "x64-linux") (:file "x64-linux-net") (:file "x64-linux-disk") (:file "x64-linux-wayland") (:file "qr") (:file "pc-linux")))' > "$tx/t420-linux.asd"
+      cp "$mnet"/x64-{spaces,linux,linux-net,linux-disk,linux-wayland,linux-bus}.lisp "$vessel"/src/{qr,pc-linux,pc-linux-ask}.lisp "$tx/"
+      printf '%s\n' '(asdf:defsystem :t420-linux :serial t :components ((:file "x64-spaces") (:file "x64-linux") (:file "x64-linux-net") (:file "x64-linux-disk") (:file "x64-linux-wayland") (:file "x64-linux-bus") (:file "qr") (:file "pc-linux") (:file "pc-linux-ask")))' > "$tx/t420-linux.asd"
       (cd "$wdir" && tar cf t420-linux.tar t420-linux)
       wsys+=(t420-linux)
       if [[ $peas == 1 ]]; then podlast+=(t420-linux); else

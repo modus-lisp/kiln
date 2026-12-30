@@ -37,7 +37,7 @@ def main():
     a = next((a for a in sys.argv[1:] if a.split("=")[0] == "--alpine"), None)
     tmp = tempfile.mkdtemp() if a else None
     try:
-        if a: alpine(tmp + "/root", ["bash", "font-dejavu"] + [p for p in a.partition("=")[2].split(",") if p]); trees.insert(0, tmp + "/root")
+        if a: alpine(tmp + "/root", ["bash"] + [p for p in a.partition("=")[2].split(",") if p]); trees.insert(0, tmp + "/root")
         make(trees, args)
     finally:
         if tmp: shutil.rmtree(tmp, True)

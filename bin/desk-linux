@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""desk-linux OUT [CLAUDE] [--tree=DIR]... -- LINUX.IMG for the "Claude Code" window of the x64 desk (vessel src/pc-linux.lisp):
+"""desk-linux OUT [CLAUDE] [--alpine[=PACKAGE,...]] [--tree=DIR]... -- LINUX.IMG for the "Claude Code" window of the x64 desk (vessel src/pc-linux.lisp):
 Claude Code's program for Linux/x86-64 (CLAUDE, by default the one installed here), bash, busybox and the
-libraries they want, from this machine; and all that is in each DIR, where it is there.  LINUX.DAT, where its files stay, is any file of zeroes beside it, 256 MB or
+libraries they want, from this machine; and all that is in each DIR, where it is there.  With --alpine it is an Alpine Linux that Claude Code is put into, with its
+package manager: `apk add` in the window, once dl-cdn.alpinelinux.org is among its hosts; with LINUX.STO what it installs stays.  LINUX.DAT, where its files stay, is any file of zeroes beside it, 256 MB or
 more.  Both go into the root directory of the desk's partition, each in one run of clusters."""
-import os, re, struct, subprocess, sys
+import os, re, shutil, struct, subprocess, sys, tempfile
 APPLETS = """sh ls cat tee uname expr env mkdir rm grep sed head tail wc sort find which id ps sleep date cp mv touch chmod dirname
 basename tr cut pwd readlink mktemp awk diff xargs true false test printf echo seq uniq rmdir ln stat du df tar gzip gunzip zcat od hexdump md5sum
 sha256sum yes nl tac rev comm paste split realpath timeout kill clear less vi patch cmp install""".split()
@@ -23,9 +24,31 @@ def tree(top):
             f = os.path.join(d, n); there = f[len(top.rstrip("/")):]
             yield (os.readlink(f).encode(), there, 0o120777) if os.path.islink(f) else (f, there, None)
         if not names and not dirs: yield (b"", d[len(top.rstrip("/")):] + "/.keep", None)
+def alpine(top, packages):
+    """An Alpine Linux in the new directory TOP (desk-windows has how), its apk one for a user who is not root."""
+    import importlib.machinery, importlib.util
+    sys.dont_write_bytecode = True
+    l = importlib.machinery.SourceFileLoader("desk_windows", os.path.join(os.path.dirname(os.path.realpath(__file__)), "desk-windows")); w = importlib.util.module_from_spec(importlib.util.spec_from_loader(l.name, l)); l.exec_module(w)
+    w.alpine(top); w.inside(top, "export PATH=/usr/bin:/bin:/usr/sbin:/sbin; apk add %s >/tmp/apk.log 2>&1 || { tail -n 5 /tmp/apk.log; exit 1; }; echo Windows" % " ".join(packages))
+    for d in "/tmp", "/var/cache/apk", "/proc", "/sys", "/dev", "/run", "/home", "/media", "/mnt": shutil.rmtree(top + d, True)
+    os.makedirs(top + "/usr/local/bin", exist_ok=True)
+    with open(top + "/usr/local/bin/apk", "w") as f: f.write("""#!/bin/sh
+# what changes the system does not ask for root here
+for a; do case "$a" in -*) ;; add|del|update|upgrade) exec /sbin/apk --usermode "$@";; *) break;; esac; done
+exec /sbin/apk "$@"
+""")
+    os.chmod(top + "/usr/local/bin/apk", 0o755)
 def main():
     trees = [a[7:] for a in sys.argv[1:] if a.startswith("--tree=")]; args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not args: sys.exit(__doc__)
+    a = next((a for a in sys.argv[1:] if a.split("=")[0] == "--alpine"), None)
+    tmp = tempfile.mkdtemp() if a else None
+    try:
+        if a: alpine(tmp + "/root", ["bash"] + [p for p in a.partition("=")[2].split(",") if p]); trees.insert(0, tmp + "/root")
+        make(trees, args)
+    finally:
+        if tmp: shutil.rmtree(tmp, True)
+def make(trees, args):
     claude = os.path.realpath(args[1] if len(args) > 1 else os.path.expanduser("~/.local/bin/claude"))
     programs = {"claude": claude, "bash": "/bin/bash", "busybox": "/usr/bin/busybox"}
     for p in programs.values():

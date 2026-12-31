@@ -4012,6 +4012,9 @@ EOF
       echo "(progn (defvar *kz-pod* nil) (setq *kz-pod* (pod-vouched *kz-tar* \"$(sha256sum "$out/t420-desk.pod" | cut -c1-64)\")) (setq *kz-tar* nil) :vouched)"
       # every error signalled inside is printed (POD-SIGNALLED): one that escapes is lost, the bare
       # REPL evaluating the form again, *KZ-POD* now NIL ("pea: truncated (magic at octet 0)")
+      # a desk that takes updates remembers what each function is made of: an update leaves the
+      # same ones alone (modus mvm/mvm-eval.lisp, *FN-CODE*)
+      [[ -z $channel ]] || echo "(progn (setq modus-int::*fn-code* (make-hash-table)) :fn-code)"
       echo "(let ((t0 (get-internal-real-time)) (r (handler-bind ((error (lambda (e) (format t \"~&POD-SIGNALLED ~a: ~a~%\" (type-of e) e)))) (pod-install-in-memory (shiftf *kz-pod* nil))))) (list :pod (mapcar (lambda (m) (list (getf m :name) (getf m :layer-files))) r) :ms (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second)))"
     else
     echo '(modus-int::install-tarball-from-bytes *kz-tar*)'

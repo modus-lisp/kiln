@@ -55,7 +55,7 @@
                 (progn
                   (dolist (u (reverse unloaded)) (pea-load (first u) :systems (second u)))
                   (setq unloaded nil)
-                  (pea-mvm-layer dir systems :depends-on deps :structs since))
+                  (pea-mvm-layer dir systems :name name :depends-on deps :structs since))
              (let ((octets (pea-build :name name :depends-on deps :systems sys
                                       :layers (list (if order (append source (list (cons +pea-struct-order+ order))) source)
                                                     layer))))

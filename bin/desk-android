@@ -225,7 +225,7 @@ def add(top, root, modus):
     write(v + "/etc/vintf/manifest/modus.xml", HERE)
     p = v + "/etc/init/hw/init.ranchu.rc"                                                         # the emulator's own services have nobody to talk to
     write(p, re.sub(r"(?m)^service .*\n(?:(?:[ \t].*)?\n)*", "", open(p).read()))
-    home(root); switches(root + "/system/framework/framework-res.apk", {"config_checkWallpaperAtBoot": False, "config_enableWallpaperService": False, "config_showNavigationBar": False}); modules_list(root); properties(root)
+    home(root); switches(root + "/system/framework/framework-res.apk", {"config_checkWallpaperAtBoot": False, "config_enableWallpaperService": False, "config_showNavigationBar": False, "config_localDisplaysMirrorContent": False}); modules_list(root); properties(root)
 
 def files(root):
     """what is taken; of the libraries that LEAVE leaves out, those that something taken cannot start without are taken after all"""

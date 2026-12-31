@@ -524,6 +524,20 @@ firmware, so the desk needs no driver for that disk. With no data volume the des
 settings and installs in memory until the next restart: put what should stay in `CONFIG.TXT`
 and `PEAS/`.
 
+**From almost nothing.** `kiln bootstrap` makes a much smaller image (170 MB, 8 MB as `.xz`) with no
+desk in it: the drivers of disks and wired network cards, and the updater. Started, it takes the whole
+disk it was written to, gets an address, finds the newest signed release of that channel on the relays
+you name, writes it beside itself, checks every part, and restarts into the desk:
+
+```sh
+bin/kiln bootstrap --workspace --sd-image=boot.img --channel=NAME --owner=npub1... --relay=wss://relay.example
+```
+
+It trusts only the owners you name; they are in `CONFIG.TXT` on the disk, so another computer can change
+them. Pull the power at any point and it goes on from there at the next start. A desk that does not get
+through its first minute twice is given up, and the bootstrap waits for a newer build. It needs a wired
+network (or a USB network adapter) with DHCP, and a disk of 1 GB; from 2 GB there is room for later systems.
+
 **Wi-Fi.** The desk drives Intel's Centrino Advanced-N 6205 (2.4 GHz; open and WPA2 networks).
 The card needs Intel's firmware, `iwlwifi-6000g2a-6.ucode` from linux-firmware, which is not in
 the image: put it on the card as `WIFI.BIN`, build with `--wifi-firmware=FILE`, or copy it to

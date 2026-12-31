@@ -17,6 +17,21 @@ def build(out, files):
         n = path.encode(); h += struct.pack("<4I", at, len(data), mode or 0o100644, len(n)) + n + b"\0" * (-len(n) & 3)
         body.append(data + b"\0" * (-len(data) & 4095)); at += len(body[-1])
     with open(out, "wb") as f: f.write(h + b"\0" * (-len(h) & 4095)); [f.write(b) for b in body]
+def pack(there, out):
+    """The archive THERE as the desk can read it packed (modus net/x64-linux-disk.lisp, LINUX-UNPACKED): each 64 KB by itself."""
+    from concurrent.futures import ProcessPoolExecutor
+    size = os.path.getsize(there); many = (size + 65535) // 65536
+    with ProcessPoolExecutor() as e, open(out, "wb") as w:
+        at = 16 + 4 * (many + 1); ends = [at]; w.seek(at)
+        for b in e.map(packed, ((there, i) for i in range(0, many, 64)), chunksize=4):
+            for z in b: w.write(z); at += len(z); ends.append(at)
+        w.seek(0); w.write(b"LXRZ" + struct.pack("<IQ", 0, size) + struct.pack("<%dI" % len(ends), *ends))
+def packed(piece):
+    import zlib
+    with open(piece[0], "rb") as f: f.seek(piece[1] * 65536); d = f.read(64 * 65536); r = []
+    for i in range(0, len(d), 65536):
+        b = d[i:i + 65536]; c = zlib.compressobj(9, zlib.DEFLATED, -15); z = c.compress(b) + c.flush(); r.append(z if len(z) < len(b) else b)
+    return r
 def tree(top):
     """What is in the directory TOP, as BUILD wants it."""
     for d, dirs, names in os.walk(top):

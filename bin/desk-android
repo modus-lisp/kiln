@@ -3,23 +3,33 @@
 its makers build it for emulators (AOSP, no Google services), and two pieces of their public builds for a machine without a graphics
 chip: a software renderer and a sound service.  It goes into the root directory of the desk's partition beside LINUX.DAT and LINUX.STO
 (or: ssh desk put-android BYTES < OUT).  The files are fetched from Google's servers, 800 MB, and put together in DIR (by default
-one that is gone afterwards), by this user: it wants debugfs (e2fsprogs), gcc, 8 GB of disk, and MODUS, modus's directory, if that
+one that is gone afterwards), by this user: it wants debugfs (e2fsprogs), gcc and readelf, 8 GB of disk, and MODUS, modus's directory, if that
 is not beside kiln's.  Whoever runs it accepts Android's licences; nothing of Android is part of kiln."""
-import glob, hashlib, importlib.machinery, importlib.util, io, json, os, re, shutil, stat, struct, subprocess, sys, tempfile, urllib.request, zipfile
+import glob, hashlib, importlib.machinery, importlib.util, io, json, os, re, shutil, stat, struct, subprocess, sys, tempfile, urllib.request, zipfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 IMAGE = "https://dl.google.com/android/repository/sys-img/android/x86_64-35_r02.zip"
 BUILD, TARGET = "17174557", "aosp_cf_x86_64_only_phone-userdebug"
 FILES = "aosp_cf_x86_64_only_phone-target_files-%s.zip" % BUILD
 SUM = "6dd7de33e63ef105cf2fabea6badda1dbe7665c96d8908e5f6e1407e63ff4556"
-# What is for hardware that is not here, for 32-bit programs, or for a telephone company
-# Not taken: what is for 32-bit programs, for hardware that is not here, for a telephone company, or shows pages of the web
-LEAVE = re.compile(r"^/system/framework/(x86/|arm)|^/vendor/(lib|odm_dlkm|vendor_dlkm|overlay)/|lost.found|apex.cts.shim|/system/(xbin|lib)/|app/webview"
+# Applications are what is wanted, not a telephone: so not what makes one of it (home screen, status bar, settings, keyboard, what comes with
+# it), nor what is for 32-bit programs, for hardware that is not here, for updating or examining Android, or shows pages of the web.
+APPS = "AvatarPicker|BackupRestoreConfirmation|BasicDreams|BlockedNumberProvider|BluetoothMidiService|BookmarkProvider|Browser2|BuiltInPrintService|Calendar|CalendarProvider|CallLogBackup"\
+    "|Camera2|CameraExtensionsProxy|CarrierConfig|CarrierDefaultApp|CellBroadcastLegacyApp|CertInstaller|Contacts|CredentialManager|DeskClock|DeviceAsWebcam|DeviceDiagnostics|Dialer|DynamicSystemInstallationService"\
+    "|E2eeContactKeysProvider|EasterEgg|EmergencyInfo|EmulatorRadioConfig|Gallery2|HTMLViewer|ImsServiceEntitlement|KeyChain|LatinIME|Launcher3QuickStep|LiveWallpapersPicker|LocalTransport|ManagedProvisioning|MmsService"\
+    "|MultiDisplayProvider|Music|MusicFX|ONS|PacProcessor|PartnerBookmarksProvider|PhotoTable|PrintRecommendationService|PrintSpooler|QuickSearchBox|SdkSetup|SecureElement|Settings|SettingsIntelligence|SharedStorageBackup"\
+    "|SimAppDialog|SoundPicker|Stk|StorageManager|SystemUI|Tag|TeleService|Telecom|TelephonyProvider|ThemePicker|Traceur|UserDictionaryProvider|VpnDialogs|WallpaperBackup|WallpaperCropper|messaging|webview"
+MODULES = "adservices|btservices|cellbroadcast|compos|devicelock|healthfitness|neuralnetworks|nfcservices|ondevicepersonalization|rkpd|uwb|virt"      # their classes stay: applications may name them
+LEAVE = re.compile(r"/(%s)/[^/]*\.(apk|odex|vdex|art)$|/(%s)/oat/|^/apex/com\.android\.(%s)/(app|bin|lib64|priv-app)/(?!SdkSandbox)|/permissions/com\.android\.devicelock" % (APPS, APPS, MODULES) +
+    r"|^/system/framework/(x86/|arm)|^/vendor/(lib|odm_dlkm|vendor_dlkm|overlay)/|lost.found|apex.cts.shim|/system/(xbin|lib)/|^/product/lib64/|NOTICE|NotoSerifCJK|/apns-conf|/etc/selinux/.*(\.cil|precompiled_sepolicy)|/media/audio/|/tts/"
+    r"|^/system/framework/oat/.*com\.android\.(btservices|devicelock|healthfitness|ondevicepersonalization|uwb|virt|wifi)@"
+    r"|^/system/bin/(adevice_fingerprint|apexd|bcc|cameraserver|gsi_tool|gsid|hostapd|init|layertracegenerator|ld\.mc|logd|lpdump|netd|ot-c.*|perfetto|profcollect.*|remount|simpleperf.*|snapshotctl|snapuserd|strace|tcpdump|traced.*|update_.*|unwind_.*|virtual_camera|vold.*|wifi.*)$"
+    r"|^/apex/com\.android\.(adbd|tethering)/bin/(adbd|ot-daemon)|^/vendor/bin/hw/(hostapd|wpa_supplicant|android\.hardware\.(bluetooth|contexthub|gnss|radio|wifi).*|libgoldfish-rild)|^/vendor/bin/hw/android\.hardware\.camera.*|^/vendor/bin/(toybox|sh|dhcp|.*wifi).*"
+    r"|/lib(LLVM_android|clcore.*|bcinfo|bcc|clang_rt.*|simpleperf.*|lockagent|openjdkjvmti|jni_deviceAsWebcam|googlecamerahal|ril.*|unwindstack_stdout_log|cuttlefish.*|reference-ril|googlecamerahwl_impl|libprofcollectd\\.dylib)\.(so|bc)$"
+    r"|/lib64/(hw/)?(android\.hardware\.(radio|gnss|bluetooth|camera|contexthub|tv|broadcastradio|automotive)[^/]*|camera[^/]*|vulkan\.ranchu)\.so$"
     r"|permissions/android.hardware.(bluetooth|camera|fingerprint|biometrics|wifi)"
     r"|(vintf/manifest|vendor/etc/init)/(rild|hostapd|boringssl|hwc3|bluetooth|contexthub|face|android.hardware.(graphics.(allocator|gralloc3)|audio@|audio.service.rc"
-    r"|biometrics.fingerprint|camera|wifi|gnss|sensors|atrace|drm|gatekeeper@1|media.c2@1.0-service-gold|thermal))"
-    r"|app/(SecureElement|EmulatorRadioConfig|Stk|SimAppDialog|DeviceAsWebcam|CellBroadcastLegacyApp|BluetoothMidiService|CameraExtensionsProxy|Camera2"
-    r"|MmsService|ONS|Tag|Traceur|SdkSetup|CarrierDefaultApp|Browser2|QuickSearchBox)/")
-FEATURES = re.compile(r"hardware\.(bluetooth|camera|location.gps|sensor|telephony)|software.telecom")
+    r"|biometrics.fingerprint|camera|wifi|gnss|sensors|atrace|drm|gatekeeper@1|media.c2@1.0-service-gold|thermal))")
+FEATURES = re.compile(r"hardware\.(bluetooth|camera|location.gps|sensor|telephony)|software.(telecom|app_widgets|backup|companion_device_setup|controls|credentials|device_lock|live_wallpaper|managed_users|midi|print|voice_recognizers)")
 SAID = """service.sf.prime_shader_cache=0 debug.sf.nobootanimation=1 ro.hardware.egl=angle ro.hardware.vulkan=pastel
 ro.surface_flinger.running_without_sync_framework=true ro.sf.lcd_density=160 ro.zygote=zygote64 ro.apex.updatable=false apexd.status=ready
 ro.product.cpu.abilist=x86_64 ro.product.cpu.abilist64=x86_64 ro.product.cpu.abilist32= ro.product.cpu.abi=x86_64
@@ -92,6 +102,68 @@ def thin(package):
         if i in ("AndroidManifest.xml", "apex_manifest.pb", "apex_pubkey", "resources.arsc") or i.startswith("res/"): w.writestr(zipfile.ZipInfo(i), z.read(i))
     w.close(); x = o.getvalue(); e = x.rindex(b"PK\5\6"); c = struct.unpack_from("<I", x, e + 16)[0]; end = bytearray(x[e:])
     p = x[:c] + b"\0" * (-c % 4096) + sign; struct.pack_into("<I", end, 16, len(p)); os.remove(package); write(os.path.splitext(package)[0] + ".apex", p + x[c:e] + bytes(end))
+def manifest(package, activity):
+    """a binary AndroidManifest.xml: PACKAGE, without code of its own, has the class ACTIVITY of Android's for a home screen: black, nothing in it"""
+    ids = {"theme": 0x01010000, "label": 0x01010001, "name": 0x01010003, "hasCode": 0x0101000C, "exported": 0x01010010, "excludeFromRecents": 0x01010017,
+           "minSdkVersion": 0x0101020C, "versionCode": 0x0101021B, "targetSdkVersion": 0x01010270, "directBootAware": 0x01010505}
+    names = sorted(ids, key=ids.get); words = list(names); space = "http://schemas.android.com/apk/res/android"; body = b""
+    def at(w):
+        if w not in words[len(names):]: words.append(w)
+        return words.index(w, len(names))
+    def node(kind, rest): return struct.pack("<HHIII", kind, 16, 16 + len(rest), 1, 0xFFFFFFFF) + rest
+    def begin(tag, plain={}, **said):
+        l = [(0xFFFFFFFF, at(k), v) for k, v in plain.items()] + [(at(space), names.index(k), v) for k, v in sorted(said.items(), key=lambda x: ids[x[0]])]; b = b""
+        for s, n, v in l:
+            raw, kind, x = (at(v), 3, at(v)) if isinstance(v, str) else (0xFFFFFFFF, 0x12, 0xFFFFFFFF if v else 0) if isinstance(v, bool) else (0xFFFFFFFF, 1, v[0]) if isinstance(v, tuple) else (0xFFFFFFFF, 0x10, v)
+            b += struct.pack("<IIIHBBI", s, n, raw, 8, 0, kind, x)
+        return node(0x102, struct.pack("<IIHHHHHH", 0xFFFFFFFF, at(tag), 20, 20, len(l), 0, 0, 0) + b)
+    def end(tag): return node(0x103, struct.pack("<II", 0xFFFFFFFF, at(tag)))
+    body = node(0x100, struct.pack("<II", at("android"), at(space))) + begin("manifest", {"package": package}, versionCode=1) + begin("uses-sdk", minSdkVersion=35, targetSdkVersion=35) + end("uses-sdk")
+    body += begin("application", label="Home", hasCode=False, directBootAware=True) + begin("activity", name=activity, theme=(0x01030009,), exported=True, excludeFromRecents=True)       # Theme.Black.NoTitleBar.Fullscreen
+    body += begin("intent-filter") + begin("action", name="android.intent.action.MAIN") + end("action")
+    for c in "HOME", "DEFAULT": body += begin("category", name="android.intent.category." + c) + end("category")
+    body += end("intent-filter") + end("activity") + end("application") + end("manifest") + node(0x101, struct.pack("<II", at("android"), at(space)))
+    texts = [struct.pack("<H", len(w)) + w.encode("utf-16-le") + b"\0\0" for w in words]; offs = []; o = 0
+    for t in texts: offs.append(o); o += len(t)
+    text = b"".join(texts); text += b"\0" * (-len(text) & 3); head = 28 + 4 * len(words)
+    pool = struct.pack("<HHIIIIII", 1, 28, head + len(text), len(words), 0, 0, head, 0) + struct.pack("<%dI" % len(offs), *offs) + text
+    table = struct.pack("<HHI", 0x180, 8, 8 + 4 * len(names)) + struct.pack("<%dI" % len(names), *[ids[n] for n in names])
+    return struct.pack("<HHI", 3, 8, 8 + len(pool) + len(table) + len(body)) + pool + table + body
+def home(root):
+    """Android wants a home screen before it is done starting.  This one shows nothing.  Its signature is that of another of Android's own packages,
+    whose signer is all that is asked of a package that comes with the system."""
+    b = read(root + "/system/app/EasterEgg/EasterEgg.apk"); cd = struct.unpack_from("<I", b, b.rindex(b"PK\5\6") + 16)[0]; sign = b[cd - struct.unpack_from("<Q", b, cd - 24)[0] - 8:cd]
+    o = io.BytesIO(); w = zipfile.ZipFile(o, "w"); w.writestr(zipfile.ZipInfo("AndroidManifest.xml"), manifest("modus.home", "android.app.Activity")); w.close()
+    x = o.getvalue(); e = x.rindex(b"PK\5\6"); c = struct.unpack_from("<I", x, e + 16)[0]; end = bytearray(x[e:]); p = x[:c] + b"\0" * (-c % 4096) + sign; struct.pack_into("<I", end, 16, len(p))
+    write(root + "/system/priv-app/ModusHome/ModusHome.apk", p + x[c:e] + bytes(end))
+def switches(package, said):
+    """the booleans SAID, name: value, in the table of resources of PACKAGE, which is a part of the system and not looked at more closely"""
+    b = bytearray(read(package)); z = zipfile.ZipFile(io.BytesIO(bytes(b))); i = z.getinfo("resources.arsc"); left = set(said)
+    if i.compress_type: sys.exit("desk-android: %s has its table packed" % package)
+    top = i.header_offset + 30 + sum(struct.unpack_from("<HH", b, i.header_offset + 26)); end = top + i.file_size
+    def pool(at):
+        n, _, flags, start = struct.unpack_from("<IIII", b, at + 8); l = []
+        for k in range(n):
+            o = at + start + struct.unpack_from("<I", b, at + 28 + 4 * k)[0]
+            if flags & 256: o += 2 if b[o] & 128 else 1; m = b[o] & 127; o += 1; m = (m << 8 | b[o]) if b[o - 1] & 128 else m; o += b[o - 1] >> 7; l.append(bytes(b[o:o + m]).decode("utf8", "replace"))
+            else: m = struct.unpack_from("<H", b, o)[0]; l.append(bytes(b[o + 2:o + 2 + 2 * m]).decode("utf-16-le", "replace"))
+        return l
+    at = top + struct.unpack_from("<H", b, top + 2)[0]; types = keys = None
+    while at < end:
+        kind, head, size = struct.unpack_from("<HHI", b, at)
+        if kind == 0x200: t, _, k = struct.unpack_from("<III", b, at + 268); types, keys = pool(at + t), pool(at + k); at += head; continue
+        if kind == 0x201 and types[b[at + 8] - 1] == "bool":
+            many, start = struct.unpack_from("<II", b, at + 12); flags = b[at + 9]
+            for k in range(many):
+                o = struct.unpack_from("<HH", b, at + head + 4 * k)[1] * 4 if flags & 1 else struct.unpack_from("<H", b, at + head + 2 * k)[0] if flags & 2 else struct.unpack_from("<I", b, at + head + 4 * k)[0]
+                if o in (0xFFFFFFFF,) or flags & 2 and o == 0xFFFF: continue
+                e = at + start + (o * 4 if flags & 2 else o); one, f, key = struct.unpack_from("<HHI", b, e); name, where = (keys[one], e + 4) if f & 8 else (keys[key], e + 12)
+                if name in said: struct.pack_into("<I", b, where, 0xFFFFFFFF if said[name] else 0); left.discard(name)
+        at += size
+    if left: sys.exit("desk-android: %s has no %s" % (package, " ".join(left)))
+    crc = zlib.crc32(b[top:end]); struct.pack_into("<I", b, i.header_offset + 14, crc); c = b.index(b"PK\1\2", struct.unpack_from("<I", b, b.rindex(b"PK\5\6") + 16)[0])
+    while struct.unpack_from("<I", b, c + 42)[0] != i.header_offset: c += 46 + sum(struct.unpack_from("<HHH", b, c + 28))
+    struct.pack_into("<I", b, c + 16, crc); write(package, bytes(b))
 def modules_list(root):
     s = '<?xml version="1.0" encoding="utf-8"?>\n<apex-info-list>\n'
     for a in sorted(os.listdir(root + "/apex")):
@@ -151,30 +223,36 @@ def add(top, root, modus):
         write(v + "/lib64/" + to, read(r + "/apex/p/lib64/" + f).replace(b"\0libc++.so\0", b"\0libC++.so\0"))
     subprocess.run(["sh", modus + "/net/android/build.sh", v + "/lib64/hw/mapper.modus.so"], check=True)
     write(v + "/etc/vintf/manifest/modus.xml", HERE)
-    p = v + "/etc/permissions/handheld_core_hardware.xml"; write(p, "".join(l for l in open(p).readlines() if not FEATURES.search(l)))
     p = v + "/etc/init/hw/init.ranchu.rc"                                                         # the emulator's own services have nobody to talk to
     write(p, re.sub(r"(?m)^service .*\n(?:(?:[ \t].*)?\n)*", "", open(p).read()))
-    modules_list(root); properties(root)
+    home(root); switches(root + "/system/framework/framework-res.apk", {"config_checkWallpaperAtBoot": False, "config_enableWallpaperService": False, "config_showNavigationBar": False}); modules_list(root); properties(root)
 
 def files(root):
-    l = []
+    """what is taken; of the libraries that LEAVE leaves out, those that something taken cannot start without are taken after all"""
+    l, left = [], {}
     for d, ds, fs in os.walk(root):
         for n in sorted(ds + fs):
             p = os.path.join(d, n); m = os.lstat(p).st_mode; q = p[len(root):]
-            if LEAVE.search(q): continue
-            if stat.S_ISLNK(m): l.append((os.readlink(p).encode(), q, 0o120777))
-            elif stat.S_ISREG(m): l.append((p, q, m))
+            x = (os.readlink(p).encode(), q, 0o120777) if stat.S_ISLNK(m) else (p, q, m) if stat.S_ISREG(m) else None
+            if x and LEAVE.search(q): left.setdefault(n, []).append(x) if n.endswith(".so") else None
+            elif x and stat.S_ISREG(m) and "/permissions/" in q and q.endswith(".xml") and FEATURES.search(read(p).decode()): l.append(("".join(t for t in open(p) if not ("feature name" in t and FEATURES.search(t))).encode(), q, m))
+            elif x: l.append(x)
+    new, have = l, set()
+    while new:
+        have |= {os.path.basename(x[1]) for x in new}; elf = [x[0] for x in new if isinstance(x[0], str) and open(x[0], "rb").read(4) == b"\x7fELF"]
+        said = "".join(subprocess.run(["readelf", "-dW"] + elf[i:i + 500], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout for i in range(0, len(elf), 500))
+        new = [x for n in sorted(set(re.findall(r"NEEDED.*\[(.*)\]", said)) - have) for x in left.pop(n, []) if not re.match(r"/apex/com\.android\.(%s)/" % MODULES, x[1])]; l += new
     return l
 def main():
     if len(sys.argv) < 2 or sys.argv[1].startswith("-"): sys.exit(__doc__)
     here = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); modus = os.environ.get("MODUS", os.path.dirname(here) + "/modus")
     if not os.path.exists(modus + "/net/android/mapper.c"): sys.exit("desk-android: MODUS=%s is not modus's directory" % modus)
     loader = importlib.machinery.SourceFileLoader("desk_linux", here + "/bin/desk-linux"); sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_loader("desk_linux", loader); linux = importlib.util.module_from_spec(spec); loader.exec_module(linux)
+    spec = importlib.util.spec_from_loader("desk_linux", loader); linux = sys.modules["desk_linux"] = importlib.util.module_from_spec(spec); loader.exec_module(linux)
     top = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(sys.argv[1]))); os.makedirs(top, exist_ok=True); root = top + "/root"
     try:
         for d in root, top + "/draw": shutil.rmtree(d, True)
-        os.makedirs(root); gather(top, root); add(top, root, os.path.abspath(modus)); linux.build(sys.argv[1], files(root))
+        os.makedirs(root); gather(top, root); add(top, root, os.path.abspath(modus)); linux.build(top + "/plain", files(root)); linux.pack(top + "/plain", sys.argv[1]); os.remove(top + "/plain")
         print("%s: %d MB" % (sys.argv[1], os.path.getsize(sys.argv[1]) >> 20))
     finally:
         if len(sys.argv) < 3: shutil.rmtree(top, True)

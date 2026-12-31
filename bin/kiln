@@ -3474,8 +3474,8 @@ cmd_t420() {
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
   # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
   local -a withs=(conch fs-fat warren) podlast=()
-  # MEDIA (on unless --no-media): warp's player with cassette's and reed's decoders, and folio for
-  # Media's Documents; glass's Media window over them (t420-media, below) -- Files opens into it
+  # MEDIA (on unless --no-media): warp's player with cassette's and reed's decoders, folio for
+  # Media's Documents and (--x64) spool for its Stations; glass's Media window over them (t420-media, below) -- Files opens into it
   local media=1
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
@@ -3526,9 +3526,10 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       illatio (--x64) adds a language model on the desk's own GPU;
                       stage (--x64) adds Playground to the root menu, a scene of its on the whole
                       screen, on a PC whose NVIDIA Kepler card draws the desk.
-  --no-media          leave out Media: warp's player (with cassette's and reed's decoders) and
-                      folio, which are in by default -- Media plays and shows what is on the data
-                      volume (/Media/ when there is one), and Files opens files into it
+  --no-media          leave out Media: warp's player (with cassette's and reed's decoders),
+                      folio and (--x64) spool, which are in by default -- Media plays and shows
+                      what is on the data volume (/Media/ when there is one), Files opens files
+                      into it, and its Stations play internet radio
   --wifi-firmware=FILE  the Intel 6205's firmware (iwlwifi-6000g2a-6.ucode from linux-firmware,
                       not shipped here), written raw just past the log region; the core is
                       told where, for vessel src/t420-wifi.lisp's (T4I-UP).  --x64: WIFI.BIN
@@ -3599,6 +3600,8 @@ USAGE
   if [[ $x64 == 1 ]] && { if [[ $workspace == 1 ]]; then [[ -d $KILN_ROOT/fs-ext4 ]]; else [[ -n $(pin_of fs-ext4) ]]; fi; }; then
     withs+=(fs-ext4); fi
   [[ $media == 1 ]] && withs+=(warp-media/glass folio)
+  # Media's Stations, internet radio: spool, whose station is a thread of its own, so --x64's desk only
+  [[ $media == 1 && $x64 == 1 ]] && withs+=(spool)
   [[ -z $wifi_fw || -f $wifi_fw ]] || die "kiln t420: no WiFi firmware file $wifi_fw"
   [[ -z $card || $x64 == 1 ]] || die "kiln t420: --card is for --x64's disk (the BIOS one has no partition)"
   [[ -z $card || -d $card ]] || die "kiln t420: no directory $card"

@@ -3404,6 +3404,9 @@ t420_pod() {
   (push a asdf::*system-aliases*))
 (defvar *cache* "$KILN_STATE/peas/")
 (defvar *pod* "$out/t420-desk.pod")
+(defvar *structs* "$out/desk.structs")
+$([[ -z $since ]] || echo "(defvar *since* \"$since\")")
+$([[ -z $update ]] || echo "(load \"$modus/lib/pea-net.lisp\") (defvar *out* \"$update/\")")
 (load "$ROOT/boot/pea-write.lisp")
 EOF
   note "t420: writing the desk's pod ($(grep -c '^ ("' "$pd/plan.lisp") peas; those in $KILN_STATE/peas that hold are reused)"
@@ -3447,6 +3450,7 @@ cmd_t420() {
   # desk and save the core (modus scripts/dos386-core.py).  Then write a disk that boots it
   # (modus scripts/pcboot.sh): no DOS, no GRUB, the core in MODUS.BIN.
   local out_img="" workspace=0 port=8099 keep=0 log_lba="" x64=0 wifi_fw="" peas=0 public=0 card="" remote_page=""
+  local update="" since="" channel="" build="" release_key=""
   # conch: the Terminal's SSH client, (ssh "user@host") -- with its closure (natrium, seal);
   # fs-fat: the data volume's filesystem (vessel src/t420-data.lisp); warren: Files, browsing it
   local -a withs=(conch fs-fat warren) podlast=()
@@ -3463,6 +3467,11 @@ cmd_t420() {
       --keep) keep=1 ;;
       --log-lba) log_lba=${val:?--log-lba=SECTOR} ;;
       --x64) x64=1 ;;
+      --update) update=${val:?--update=DIR} peas=1 x64=1 ;;
+      --since) since=${val:?--since=FILE.structs} ;;
+      --channel) channel=${val:?--channel=NAME} ;;
+      --build) build=${val:?--build=N} ;;
+      --release-key) release_key=${val:?--release-key=HEX} ;;
       --peas) peas=1 ;;
       --public) public=1 ;;
       --card) card=${val:?--card=DIR} ;;
@@ -3512,6 +3521,16 @@ kiln t420 --sd-image=OUT.img [--workspace] [--port=N] [--keep] [--log-lba=SECTOR
                       modus commit into $KILN_STATE/pea-writers (or KILN_PEA_WRITER names one).
                       i386 only.
 
+  --update=DIR        no image: the peas such an image would hold, as DIR/NAME.pea, with DIR/peas.set,
+                      which names them, and DIR/desk.structs.  Released (boot/release.lisp), a desk
+                      on that channel takes them while it runs (vessel src/pc-live.lisp)
+  --since=FILE        the desk.structs of the last release, or IMAGE.structs of the image: its
+                      structures' slots keep their places, so that running desks can take these
+  --channel=NAME --build=N   (--x64) what this desk's updates are released as, and which build it is:
+                      it looks for greater ones, once its settings say whose (vessel src/pc-live.lisp)
+  --release-key=HEX   the public key that signs this image's releases.  The desk trusts it for updates
+                      only where its settings say so
+
   --card=DIR          files for the disk's partition (--x64): DIR/CONFIG.TXT, else one of settings
                       commented out, DIR/PEAS/*.pea, installed at the desk's start (kiln peas
                       makes them; the desk replays their x64 layer), and DIR/MEDIA/, the films and music Media
@@ -3544,6 +3563,13 @@ USAGE
     esac
     shift
   done
+  if [[ -n $update ]]; then
+    out_img=$update/none; mkdir -p "$update"; update=$(realpath "$update"); rm -f "$update"/*.pea "$update"/{peas.set,desk.structs}
+  fi
+  [[ -z $since ]] || { [[ -f $since ]] || die "kiln t420: --since: no file $since"; since=$(realpath "$since"); }
+  [[ -z $build || $build =~ ^[1-9][0-9]{0,10}$ ]] || die "kiln t420: --build=N, a number"
+  [[ -z $release_key || $release_key =~ ^[0-9a-f]{64}$ ]] || die "kiln t420: --release-key=HEX, 64 digits"
+  [[ $channel != *[\"\\]* ]] || die "kiln t420: --channel=NAME"
   [[ -n $out_img ]] || die "kiln t420: --sd-image=OUT.img is required (try --help)"
   # the ext4 partitions of a PC's own disk that its CONFIG.TXT names (vessel src/pc-volumes.lisp)
   if [[ $x64 == 1 ]] && { if [[ $workspace == 1 ]]; then [[ -d $KILN_ROOT/fs-ext4 ]]; else [[ -n $(pin_of fs-ext4) ]]; fi; }; then
@@ -3875,6 +3901,9 @@ EOF
     if [[ $x64 == 1 && -f $vessel/src/pc-update.lisp && " ${wsys[*]} " == *" conch "* ]]; then
       cp "$vessel/src/pc-update.lisp" "$tg/"; ucomp='(:file "pc-update")'
       # the desk's own partition made larger while it runs
+      # releases found, checked and taken while the desk runs
+      [[ -f $vessel/src/pc-live.lisp && " ${wsys[*]} " == *" cl-nostr "* ]] && {
+        cp "$vessel/src/pc-live.lisp" "$modus/lib/live-structs.lisp" "$tg/"; ucomp+=' (:file "live-structs") (:file "pc-live")'; }
       [[ -f $vessel/src/pc-partition.lisp ]] && { cp "$vessel/src/pc-partition.lisp" "$tg/"; ucomp+=' (:file "pc-partition")'; }
     fi
     printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ((:file \"tcp-conns\") (:file \"bare-sockets\") (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\") $ucomp))" > "$tg/t420-gateway.asd"
@@ -3909,6 +3938,11 @@ EOF
   [[ $x64 == 1 && " ${wsys[*]} " == *" warp-media/glass "* ]] && export MODUS_X64_THREADS=1
   note "t420: with ${wsys[*]}"
   [[ $peas == 1 ]] && t420_pod "$out" "$sys" "$wdir" "$modus" "$vessel"
+  if [[ -n $update ]]; then
+    cp "$out/desk.structs" "$update/"
+    note "t420: update $(sha256sum "$update/peas.set" | cut -c1-64), $(ls "$update" | grep -c '\.pea$') peas in $update"
+    return 0
+  fi
 
   # THE IMAGE: modus's bare i386 CL image, the network built in and not started (the install
   # runs it), the native tier (it stays off while the core is built: SAVELATER)
@@ -3973,6 +4007,7 @@ EOF
     done
     echo "(progn (setq *kz-tar* nil) (let ((reg (kz-fetch \"$base\" (quote $(cat "$out/regular.lisp")))) (bold (kz-fetch \"$base\" (quote $(cat "$out/bold.lisp"))))) (unless (and reg bold) (error \"t420: the fonts did not arrive\")) (setf glass::*font-regular* (scribe:open-font reg) glass::*font-bold* (scribe:open-font bold))) :fonts)"
     echo "(let ((mono (kz-fetch \"$base\" (quote $(cat "$out/mono.lisp"))))) (unless mono (error \"t420: the mono font did not arrive\")) (setf *kiln-mono-font* (scribe:open-font mono)) :mono)"
+    [[ -z $channel ]] || echo "(progn (setq *lv-channel* \"$channel\" *lv-build* ${build:-0} *lv-root* $([[ -n $release_key ]] && echo "\"$release_key\"" || echo nil)) :channel)"
     # SCRIBE'S FACES, as boot/ios-world.lisp gives the phone them: scribe opens a face by path
     # into its source tree (*FONTS-DIR*, which ASDF computed -- on the T420 it was not even
     # bound), so MATCH-FONT found no face and Web (weft) drew pages with no text.  The faces
@@ -4096,6 +4131,7 @@ PY
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
     t420_card "$out_img" "$card" "$public" "$wifi_fw" \
       "$([[ " ${wsys[*]} " == *glass-webrtc* ]] && echo 1 || echo 0)" "$remote_page" || die "kiln t420: writing CONFIG.TXT and PEAS failed"
+    [[ $peas != 1 ]] || cp "$out/desk.structs" "${out_img%.img}.structs"
     [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"
     return 0

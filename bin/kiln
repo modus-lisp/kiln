@@ -3187,14 +3187,14 @@ with open(img, 'r+b') as f:
 EOF
 }
 
-# t420_card IMG DIR PUBLIC WIFI REMOTE PAGE: what a person sees on IMG's partition beside the desk itself (vessel
+# t420_card IMG DIR PUBLIC WIFI REMOTE PAGE UPDATES: what a person sees on IMG's partition beside the desk itself (vessel
 # src/pc-files.lisp): CONFIG.TXT, PEAS/, WIFI.BIN (the firmware), and the files the desk writes, at
 # their full size and each in one run -- it overwrites them in place and never touches the
 # filesystem: LOG.TXT, DATA.IMG (its settings and files: a FAT32 volume of 40 MB, empty), and unless
 # PUBLIC SEED.BIN (t420_seed's sector) and COMMAND.BIN (the rig's channel).
-# REMOTE 1: the build can be reached from a browser, so CONFIG.TXT's template has those settings too
+# REMOTE 1: the build can be reached from a browser, so CONFIG.TXT's template has those settings too; UPDATES 1: it has a channel, and those
 t420_card() {
-  local at="$1@@1048576" dir=$2 public=$3 wifi=$4 remote=${5:-0} page=${6:-} cfg f w; cfg=$(mktemp)
+  local at="$1@@1048576" dir=$2 public=$3 wifi=$4 remote=${5:-0} page=${6:-} updates=${7:-0} cfg f w; cfg=$(mktemp)
   w=$(mktemp -d)
   python3 - "$w" "$public" <<'PY' && mcopy -i "$at" "$w"/* ::/ || { rm -rf "$w" "$cfg"; return 1; }
 import os, subprocess, sys
@@ -3230,11 +3230,30 @@ PY
 
 # "no" leaves the apps in the PEAS folder alone
 #peas = yes
+
+# After a restart the windows that were open come back, with what was in them. "off": every start is afresh
+#session = on
 EOF
     # films on the card: Media opens with the others, so they are seen
     if [[ -n $dir ]] && compgen -G "$dir/MEDIA/*" > /dev/null; then
       sed -i 's/^#windows = Station Clock, Activity$/windows = Station Clock, Activity, Media/' "$cfg"
     fi
+    [[ $updates != 1 ]] || cat >> "$cfg" <<'EOF'
+
+# New releases of this system, taken while it runs. The Updates window does the same.
+# off, ask (fetched, and you say when) or auto (used by themselves)
+#updates = ask
+
+# Whose releases are trusted: nostr npubs, with a space between two. They can run anything on this machine;
+# so can the keys they list as releasers
+#update-owners = npub1
+
+# The nostr relays where releases are looked for
+#update-relays = wss://
+
+# "yes" also trusts the key that made this system
+#update-root = no
+EOF
     [[ $remote != 1 ]] || cat >> "$cfg" <<EOF
 
 # Using this desk from a browser somewhere else. The Settings window's Remote tab does the same.
@@ -4130,7 +4149,7 @@ PY
     (cd "$modus" && SPARE_MB=68 sh scripts/uefi-disk.sh "$out/modus.efi" "$out/modus-desk.core" "$out_img" 768000 > "$out/disk.log" 2>&1) \
       || die "kiln t420: writing the disk failed: $(tail -1 "$out/disk.log") (see $out/disk.log)"
     t420_card "$out_img" "$card" "$public" "$wifi_fw" \
-      "$([[ " ${wsys[*]} " == *glass-webrtc* ]] && echo 1 || echo 0)" "$remote_page" || die "kiln t420: writing CONFIG.TXT and PEAS failed"
+      "$([[ " ${wsys[*]} " == *glass-webrtc* ]] && echo 1 || echo 0)" "$remote_page" "$([[ -n $channel ]] && echo 1 || echo 0)" || die "kiln t420: writing CONFIG.TXT and PEAS failed"
     [[ $peas != 1 ]] || cp "$out/desk.structs" "${out_img%.img}.structs"
     [[ $keep == 1 ]] || rm -rf "$sys" "$out"/{tar,regular,bold,mono,with,w[0-9]*,pod,podwork,peasrc,t420-desk.pod,face-*}
     note "t420: $out_img ($(du -h --apparent-size "$out_img" | cut -f1), UEFI x64) -- write it with: sudo dd if=$out_img of=/dev/sdX bs=4M conv=fsync status=progress"

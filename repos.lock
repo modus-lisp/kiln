@@ -25,7 +25,7 @@ folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-ext4         main             86accce110d0cfbfa376680bdedca1ee261c4341
 fs-fat          main             7a6a75bbc9fd2290b4163f0148dfef40dc6f5d2d
 gesso           master           b1aed751c1dce5e4565b8d74862bf9423c19ffc7
-glass           master           870aba8ec6ea0084846a754bf2180038ab9be8b8
+glass           master           a855b7296a98a3b44c5a920ee462c727c4c92e32
 glass-apps      master           9151946b6bd63dc3b839c25f50a1e9925e93555b
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
 glass-webrtc    master           2ab923663d306098e3824721476d3bd5bdb9738f
@@ -53,7 +53,7 @@ spool           master           6c2d989c2b168bafbec7cae439ca351f9dca3127
 stage           main             eef665213ebd38b138390f9585bc0e9872d5709a
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             f82bec7428911d25e723558fbad323023ea89529
+vessel          main             fd6af7a7db07c2e249f3a54a30362fa7f3039d68
 warp            master           3279b7613c2cf3a06af0325323bf37b0a9864d81
 warren          master           80473bf040ecc336eb51ff0c23a44e098c9ba9a2
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

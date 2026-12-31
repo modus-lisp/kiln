@@ -3599,6 +3599,10 @@ USAGE
     || { kill "$srv" 2>/dev/null || true; die "kiln bootstrap: building the core failed (see $out/core.log and $out/core-serial.log)"; }
   kill "$srv" 2>/dev/null || true
   for x in '^(:POD (' ':BOOTSTRAP'; do grep -aq "$x" "$out/core-serial.log" || die "kiln bootstrap: the install did not finish (see $out/core-serial.log); no disk written"; done
+  # a form that failed is said there and passed over: what follows it is installed, and the system half works
+  if grep -aq 'form eval error in ' "$out/core-serial.log"; then
+    die "kiln bootstrap: $(grep -a -m1 -o 'form eval error in [^ :]*' "$out/core-serial.log") (see $out/core-serial.log); no disk written"
+  fi
   t420_pod_report "$out/core-serial.log"
   if [[ -n $card ]]; then tr -d '\r' < "$card/CONFIG.TXT" > "$out/config"; else cat > "$out/config" <<'EOF'
 # Settings for this disk's system, read when it starts.

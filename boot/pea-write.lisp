@@ -23,6 +23,7 @@
 ;; The peas here are this build's own (its cache, written by it): their layers are used unsigned.
 ;; The image they go to is told the pod's SHA-256 instead (POD-INSTALL-IN-MEMORY :SHA256).
 (setq *pea-trust* :any)
+(when (fboundp 'pea-note-runtime) (funcall 'pea-note-runtime))      ; before any library is loaded here
 (defvar *t0* (get-internal-real-time))
 (defun kpw-ms (t0) (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second))
 (defvar *kpw-since* (and (boundp '*since*) (symbol-value '*since*)

@@ -6,7 +6,8 @@
 ;;;;     a key for releases alone: its secret in KEYFILE (mode 600, never overwritten), its public key said.
 ;;;;   sbcl --script release.lisp --peas DIR --channel NAME --build N --key-file KEYFILE --server URL ... --relay URL ...
 ;;;;                              [--text LINE] [--event OUT.json] [--publish]
-;;;;     the release.  N is greater than the last one's, and than the --build of the images it is for.
+;;;;     the release: the peas, and the system beside them if DIR has one.  N is greater than the last one's, and than
+;;;;     the --build of the images it is for.
 ;;;;   sbcl --script release.lisp --releasers KEY[,KEY...] --key-file OWNER-KEYFILE --relay URL ... [--publish]
 ;;;;     an owner's list: the keys (npub or hex) whose releases that owner's machines take, all of them;
 ;;;;     it replaces the owner's last list, so a key left out of it is struck out.
@@ -88,10 +89,22 @@
                                    (assert (string= (sha v) (getf e :sha256)) () "~A.pea is not the one peas.set names" (getf e :name))
                                    (list (getf e :sha256) v "application/x-modus-pea" (getf e :name))))
                                entries)))
+          ;; the image's own files, in pieces, where the update brings them (kiln t420 --update --sd-image)
+          (system (getf (let ((*package* (find-package "KEYWORD")) (*read-eval* nil))
+                          (read-from-string (sb-ext:octets-to-string set :external-format :utf-8)))
+                        :system))
+          (blobs (append blobs
+                         (loop for (nil . f) in (getf system :files)
+                               append (loop for (h) in (getf f :pieces)
+                                            for v = (octets (merge-pathnames (concatenate 'string "system/" h ".z") dir))
+                                            do (assert (string= (sha v) h) () "system/~A.z is not what its name says" h)
+                                            collect (list h v "application/zlib" (concatenate 'string "system/" h))))))
           (event (cl-nostr.event:build-event kp cl-nostr.release::+kind-release+ (opt "--text" "")
                                              :tags (cl-nostr.release:release-tags channel build (sha set) (length set) (mapcar #'car servers)))))
      (need "--relay")
-     (format t "build ~D of ~A: ~D peas, ~D bytes, by ~A~%" build channel (length entries)
+     ;; a desk that ran it would think itself another build than the one it took
+     (when system (assert (eql build (getf system :build)) () "its system was made as build ~A (kiln t420 --build), not ~A" (getf system :build) build))
+     (format t "build ~D of ~A: ~D peas~:[~;, a system~], ~D bytes, by ~A~%" build channel (length entries) system
              (reduce #'+ blobs :key (lambda (b) (length (second b)))) (cl-nostr.keys:public-hex kp))
      (when (publish-p)
        (dolist (s (mapcar #'cdr servers))

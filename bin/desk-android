@@ -12,13 +12,13 @@ BUILD, TARGET = "17174557", "aosp_cf_x86_64_only_phone-userdebug"
 FILES = "aosp_cf_x86_64_only_phone-target_files-%s.zip" % BUILD
 SUM = "6dd7de33e63ef105cf2fabea6badda1dbe7665c96d8908e5f6e1407e63ff4556"
 # What is for hardware that is not here, for 32-bit programs, or for a telephone company
-# Not taken: what is for 32-bit programs, for hardware that is not here, or for a telephone company
+# Not taken: what is for 32-bit programs, for hardware that is not here, for a telephone company, or shows pages of the web
 LEAVE = re.compile(r"^/system/framework/(x86/|arm)|^/vendor/(lib|odm_dlkm|vendor_dlkm|overlay)/|lost.found|apex.cts.shim|/system/(xbin|lib)/|app/webview"
     r"|permissions/android.hardware.(bluetooth|camera|fingerprint|biometrics|wifi)"
     r"|(vintf/manifest|vendor/etc/init)/(rild|hostapd|boringssl|hwc3|bluetooth|contexthub|face|android.hardware.(graphics.(allocator|gralloc3)|audio@|audio.service.rc"
     r"|biometrics.fingerprint|camera|wifi|gnss|sensors|atrace|drm|gatekeeper@1|media.c2@1.0-service-gold|thermal))"
     r"|app/(SecureElement|EmulatorRadioConfig|Stk|SimAppDialog|DeviceAsWebcam|CellBroadcastLegacyApp|BluetoothMidiService|CameraExtensionsProxy|Camera2"
-    r"|MmsService|ONS|Tag|Traceur|SdkSetup|CarrierDefaultApp)/")
+    r"|MmsService|ONS|Tag|Traceur|SdkSetup|CarrierDefaultApp|Browser2|QuickSearchBox)/")
 FEATURES = re.compile(r"hardware\.(bluetooth|camera|location.gps|sensor|telephony)|software.telecom")
 SAID = """service.sf.prime_shader_cache=0 debug.sf.nobootanimation=1 ro.hardware.egl=angle ro.hardware.vulkan=pastel
 ro.surface_flinger.running_without_sync_framework=true ro.sf.lcd_density=160 ro.zygote=zygote64 ro.apex.updatable=false apexd.status=ready

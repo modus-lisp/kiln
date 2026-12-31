@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""desk-android OUT [DIR] -- ANDROID.IMG for the "space/android" window of the x64 desk (vessel src/pc-android.lisp): Android 15, as
+its makers build it for emulators (AOSP, no Google services), and two pieces of their public builds for a machine without a graphics
+chip: a software renderer and a sound service.  It goes into the root directory of the desk's partition beside LINUX.DAT and LINUX.STO
+(or: ssh desk put-android BYTES < OUT).  The files are fetched from Google's servers, 800 MB, and put together in DIR (by default
+one that is gone afterwards), by this user: it wants debugfs (e2fsprogs), gcc, 8 GB of disk, and MODUS, modus's directory, if that
+is not beside kiln's.  Whoever runs it accepts Android's licences; nothing of Android is part of kiln."""
+import glob, hashlib, importlib.machinery, importlib.util, io, json, os, re, shutil, stat, struct, subprocess, sys, tempfile, urllib.request, zipfile
+from concurrent.futures import ThreadPoolExecutor
+IMAGE = "https://dl.google.com/android/repository/sys-img/android/x86_64-35_r02.zip"
+BUILD, TARGET = "17174557", "aosp_cf_x86_64_only_phone-userdebug"
+FILES = "aosp_cf_x86_64_only_phone-target_files-%s.zip" % BUILD
+SUM = "6dd7de33e63ef105cf2fabea6badda1dbe7665c96d8908e5f6e1407e63ff4556"
+# What is for hardware that is not here, for 32-bit programs, or for a telephone company
+# Not taken: what is for 32-bit programs, for hardware that is not here, or for a telephone company
+LEAVE = re.compile(r"^/system/framework/(x86/|arm)|^/vendor/(lib|odm_dlkm|vendor_dlkm|overlay)/|lost.found|apex.cts.shim|/system/(xbin|lib)/|app/webview"
+    r"|permissions/android.hardware.(bluetooth|camera|fingerprint|biometrics|wifi)"
+    r"|(vintf/manifest|vendor/etc/init)/(rild|hostapd|boringssl|hwc3|bluetooth|contexthub|face|android.hardware.(graphics.(allocator|gralloc3)|audio@|audio.service.rc"
+    r"|biometrics.fingerprint|camera|wifi|gnss|sensors|atrace|drm|gatekeeper@1|media.c2@1.0-service-gold|thermal))"
+    r"|app/(SecureElement|EmulatorRadioConfig|Stk|SimAppDialog|DeviceAsWebcam|CellBroadcastLegacyApp|BluetoothMidiService|CameraExtensionsProxy|Camera2"
+    r"|MmsService|ONS|Tag|Traceur|SdkSetup|CarrierDefaultApp)/")
+FEATURES = re.compile(r"hardware\.(bluetooth|camera|location.gps|sensor|telephony)|software.telecom")
+SAID = """service.sf.prime_shader_cache=0 debug.sf.nobootanimation=1 ro.hardware.egl=angle ro.hardware.vulkan=pastel
+ro.surface_flinger.running_without_sync_framework=true ro.sf.lcd_density=160 ro.zygote=zygote64 ro.apex.updatable=false apexd.status=ready
+ro.product.cpu.abilist=x86_64 ro.product.cpu.abilist64=x86_64 ro.product.cpu.abilist32= ro.product.cpu.abi=x86_64
+ro.product.name=modus ro.product.device=modus ro.product.brand=Android ro.product.manufacturer=modus ro.product.model=modus
+ro.build.fingerprint=modus/modus/modus:15/test/1:userdebug/test-keys ro.boot.audio.tinyalsa.ignore_output=true ro.boot.audio.tinyalsa.simulate_input=true
+ro.hw_timeout_multiplier=20 pm.dexopt.first-boot=skip pm.dexopt.boot-after-ota=verify"""       # what is different here; it comes first
+HERE = '''<manifest version="8.0" type="device"><hal format="aidl"><name>android.hardware.graphics.allocator</name><version>2</version><fqname>IAllocator/default</fqname></hal><hal format="aidl"><name>android.hardware.graphics.composer3</name><version>3</version><fqname>IComposer/default</fqname></hal><hal format="native"><name>mapper</name><version>5.0</version><interface><instance>modus</instance></interface></hal></manifest>
+'''
+read = lambda p: open(p, "rb").read()
+def write(p, b):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    if os.path.lexists(p): os.remove(p)
+    with open(p, "wb") as f: f.write(b if isinstance(b, bytes) else b.encode())
+def debugfs(image, command):
+    subprocess.run([shutil.which("debugfs") or "/usr/sbin/debugfs", "-R", command, image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+def get(url, **headers): return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", **headers}), timeout=120)
+class Far(io.RawIOBase):
+    """a file on a server, of which only what is read is fetched"""
+    def __init__(self, url): self.url = url; self.at = 0; self.size = int(get(url, Range="bytes=0-0").headers["Content-Range"].split("/")[1])
+    def seekable(self): return True
+    def readable(self): return True
+    def tell(self): return self.at
+    def seek(self, to, how=0): self.at = to + (0, self.at, self.size)[how]; return self.at
+    def readinto(self, b):
+        n = min(len(b), self.size - self.at)
+        if n <= 0: return 0
+        d = get(self.url, Range="bytes=%d-%d" % (self.at, self.at + n - 1)).read(); b[:len(d)] = d; self.at += len(d); return len(d)
+def far_zip(url): return zipfile.ZipFile(io.BufferedReader(Far(url), 1 << 20))
+def build_zip():
+    """the files of Android's own public build BUILD"""
+    page = get("https://ci.android.com/builds/submitted/%s/%s/latest/raw/%s" % (BUILD, TARGET, FILES)); url = page.geturl()
+    if "googleapis" not in url and "googleusercontent" not in url:
+        url = json.loads('"%s"' % re.search(r'"artifactUrl":"([^"]+)"', page.read(300000).decode("utf8", "replace")).group(1))
+    return far_zip(url)
+
+def partitions(path, out, names):
+    """the partitions NAMES in the "super" one of the emulator's disk PATH, each as OUT/NAME.img"""
+    f = open(path, "rb")
+    def rd(o, n): f.seek(o); return f.read(n)
+    head = rd(512, 92); entries, count, size = struct.unpack_from("<QII", head, 72); parts = {}
+    if head[:8] != b"EFI PART": sys.exit("desk-android: this is not a disk of the emulator's")
+    for i in range(count):
+        e = rd(entries * 512 + i * size, size)
+        if e[:16] == b"\0" * 16: continue
+        o = struct.unpack_from("<Q", e, 32)[0] * 512
+        if struct.unpack("<I", rd(o + 4096, 4))[0] != 0x616C4467: continue
+        h = rd(o + 12288, 256); t = struct.unpack_from("<12I", h, 80); base = o + 12288 + struct.unpack_from("<I", h, 8)[0]
+        extents = [struct.unpack("<QIQI", rd(base + t[3] + k * t[5], 24)) for k in range(t[4])]
+        for k in range(t[1]):
+            e = rd(base + t[0] + k * t[2], t[2]); at, first, n = struct.unpack_from("<3I", e, 36)
+            parts[e[:36].decode().strip("\0")] = [(o + x[2] * 512, x[0] * 512) for x in extents[first:first + n]]
+    for name in names:
+        with open(out + "/" + name + ".img", "wb") as w:
+            for o, left in parts[name]:
+                while left: b = rd(o, min(left, 1 << 22)); o += len(b); left -= len(b); w.write(b) if b.strip(b"\0") else w.seek(len(b), 1)
+            w.truncate()
+
+def module(package, root, name, img):
+    """one of Android's modules, unpacked where it would be mounted; PACKAGE stays without what is inside"""
+    z = zipfile.ZipFile(package)
+    if "original_apex" in z.namelist(): z = zipfile.ZipFile(io.BytesIO(z.read("original_apex")))
+    os.makedirs(root + "/apex/" + name); write(img, z.read("apex_payload.img")); debugfs(img, "rdump / %s/apex/%s" % (root, name)); os.remove(img)
+def thin(package):
+    """the package as its readers want it, 1 MB instead of 100: the manifest, the names, the signature"""
+    b = read(package); z = zipfile.ZipFile(io.BytesIO(b)); cd = struct.unpack_from("<I", b, b.rindex(b"PK\5\6") + 16)[0]
+    if b[cd - 16:cd] != b"APK Sig Block 42": sys.exit("desk-android: %s is not signed" % package)
+    sign = b[cd - struct.unpack_from("<Q", b, cd - 24)[0] - 8:cd]; o = io.BytesIO(); w = zipfile.ZipFile(o, "w")
+    for i in z.namelist():
+        if i in ("AndroidManifest.xml", "apex_manifest.pb", "apex_pubkey", "resources.arsc") or i.startswith("res/"): w.writestr(zipfile.ZipInfo(i), z.read(i))
+    w.close(); x = o.getvalue(); e = x.rindex(b"PK\5\6"); c = struct.unpack_from("<I", x, e + 16)[0]; end = bytearray(x[e:])
+    p = x[:c] + b"\0" * (-c % 4096) + sign; struct.pack_into("<I", end, 16, len(p)); os.remove(package); write(os.path.splitext(package)[0] + ".apex", p + x[c:e] + bytes(end))
+def modules_list(root):
+    s = '<?xml version="1.0" encoding="utf-8"?>\n<apex-info-list>\n'
+    for a in sorted(os.listdir(root + "/apex")):
+        b = read(root + "/apex/%s/apex_manifest.pb" % a); q = 2 + b[1]; v = shift = 0; far = a == "com.android.hardware.audio"
+        if b[q] == 0x10:
+            while True:
+                q += 1; v |= (b[q] & 127) << shift; shift += 7
+                if not b[q] & 128: break
+        path = "/%s/apex/%s.apex" % ("vendor" if far else "system", a)
+        s += '    <apex-info moduleName="%s" modulePath="%s" preinstalledModulePath="%s" versionCode="%d" versionName="" isFactory="true" isActive="true" lastUpdateMillis="0" provideSharedApexLibs="false"%s/>\n' % (a, path, path, v, ' partition="VENDOR"' if far else "")
+    write(root + "/apex/apex-info-list.xml", s + "</apex-info-list>\n")
+def properties(root):
+    """all that Android's parts say, in init's order, what is said here first"""
+    d = dict(x.split("=", 1) for x in SAID.split())
+    for f in "system/build.prop", "system_ext/etc/build.prop", "vendor/build.prop", "vendor/odm/etc/build.prop", "product/etc/build.prop":
+        for l in open(root + "/" + f):
+            l = l.strip()
+            if "=" in l and l[0] != "#" and len(l.split("=", 1)[1]) <= 91: d.setdefault(*l.split("=", 1))
+    d.setdefault("ro.treble.enabled", "true"); d.setdefault("ro.debuggable", "1")
+    write(root + "/system/build.prop.all", "".join("%s=%s\n" % x for x in d.items()))
+
+def gather(top, root):
+    if not os.path.exists(top + "/system.img"):
+        print("Android 15 ...", flush=True)
+        with open(top + "/image.zip", "wb") as w, get(IMAGE) as r: shutil.copyfileobj(r, w, 1 << 20)
+        if hashlib.sha256(read(top + "/image.zip")).hexdigest() != SUM: sys.exit("desk-android: the image is not what its sum says")
+        with zipfile.ZipFile(top + "/image.zip") as z, z.open("x86_64/system.img") as r, open(top + "/disk.img", "wb") as w: shutil.copyfileobj(r, w, 1 << 22)
+        os.remove(top + "/image.zip"); partitions(top + "/disk.img", top, ("system", "vendor", "system_ext", "product")); os.remove(top + "/disk.img")
+    parts = {"vendor": "/vendor", "system_ext": "/system_ext", "product": "/product"}
+    for p in parts.values(): os.makedirs(root + p)
+    jobs = [("system", "/system", root)] + [(k, "/", root + v) for k, v in parts.items()]
+    with ThreadPoolExecutor(8) as e: list(e.map(lambda j: debugfs("%s/%s.img" % (top, j[0]), "rdump %s %s" % j[1:]), jobs))
+    debugfs(top + "/system.img", "dump /init.environ.rc %s/init.environ.rc" % root)
+    os.symlink("system/bin", root + "/bin"); os.symlink("/system/etc", root + "/etc")
+    for d in "product", "system_ext", "vendor":                                          # the image has directories to mount on, or links, here
+        if os.path.lexists(root + "/system/" + d): (os.remove if os.path.islink(root + "/system/" + d) else shutil.rmtree)(root + "/system/" + d)
+    print("its modules ...", flush=True)
+    def one(p): n = os.path.splitext(os.path.basename(p))[0]; module(p, root, n, top + "/m-" + n); thin(p)
+    with ThreadPoolExecutor(8) as e: list(e.map(one, glob.glob(root + "/system/apex/*apex")))
+    shutil.rmtree(root + "/vendor/apex", True)
+
+def add(top, root, modus):
+    print("a renderer and a sound service ...", flush=True)
+    z = build_zip(); v = root + "/vendor"
+    write(top + "/sound.apex", z.read("VENDOR/apex/com.android.hardware.audio.apex")); module(top + "/sound.apex", root, "com.android.hardware.audio", top + "/m-sound")
+    a = root + "/apex/com.android.hardware.audio"; shutil.rmtree(a + "/etc/models", True)
+    subprocess.run(["sh", modus + "/net/android/build.sh", a + "/lib64/libnewer.so", "newer"], check=True)
+    for p in glob.glob(a + "/etc/*.rc"):                                                          # it is of a later Android: what that has, and no word to a service of another file
+        write(p, re.sub(r"(?m)^( *)class hal.*\n", r"\g<0>\1setenv LD_PRELOAD /apex/com.android.hardware.audio/lib64/libnewer.so\n", re.sub(r"(?m)^ *onrestart restart audioserver\n?", "", open(p).read())))
+    s = read(a + "/etc/vintf/android.hardware.audio.service-aidl.xml").decode()
+    s = re.sub(r'    <hal format="aidl">\s*<name>[^<]*</name>\s*<version>4</version>\s*<fqname>IModule/bluetooth</fqname>\s*</hal>\n', "", s).replace('version="9.0"', 'version="8.0"')
+    write(v + "/etc/vintf/manifest/android.hardware.audio.service-aidl.xml", s)
+    for n in ("audio_effects.xml", "audio_effects_config.xml", "audio_policy_configuration.xml", "audio_policy_volumes.xml", "primary_audio_policy_configuration.xml", "default_volume_tables.xml",
+              "r_submix_audio_policy_configuration.xml", "usb_audio_policy_configuration.xml", "bluetooth_with_le_audio_policy_configuration_7_0.xml"): write(v + "/etc/" + n, z.read("VENDOR/etc/" + n))
+    write(top + "/draw.apex", z.read("VENDOR/apex/com.google.cf.vulkan.pastel.apex")); r = top + "/draw"; os.makedirs(r + "/apex"); module(top + "/draw.apex", r, "p", top + "/m-draw")
+    for f, to in ("hw/vulkan.pastel.so", "hw/vulkan.pastel.so"), ("libc++.so", "libC++.so"):       # newer than Android's: its C++ library beside the other, under a name of its own
+        write(v + "/lib64/" + to, read(r + "/apex/p/lib64/" + f).replace(b"\0libc++.so\0", b"\0libC++.so\0"))
+    subprocess.run(["sh", modus + "/net/android/build.sh", v + "/lib64/hw/mapper.modus.so"], check=True)
+    write(v + "/etc/vintf/manifest/modus.xml", HERE)
+    p = v + "/etc/permissions/handheld_core_hardware.xml"; write(p, "".join(l for l in open(p).readlines() if not FEATURES.search(l)))
+    p = v + "/etc/init/hw/init.ranchu.rc"                                                         # the emulator's own services have nobody to talk to
+    write(p, re.sub(r"(?m)^service .*\n(?:(?:[ \t].*)?\n)*", "", open(p).read()))
+    modules_list(root); properties(root)
+
+def files(root):
+    l = []
+    for d, ds, fs in os.walk(root):
+        for n in sorted(ds + fs):
+            p = os.path.join(d, n); m = os.lstat(p).st_mode; q = p[len(root):]
+            if LEAVE.search(q): continue
+            if stat.S_ISLNK(m): l.append((os.readlink(p).encode(), q, 0o120777))
+            elif stat.S_ISREG(m): l.append((p, q, m))
+    return l
+def main():
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"): sys.exit(__doc__)
+    here = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); modus = os.environ.get("MODUS", os.path.dirname(here) + "/modus")
+    if not os.path.exists(modus + "/net/android/mapper.c"): sys.exit("desk-android: MODUS=%s is not modus's directory" % modus)
+    loader = importlib.machinery.SourceFileLoader("desk_linux", here + "/bin/desk-linux"); sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_loader("desk_linux", loader); linux = importlib.util.module_from_spec(spec); loader.exec_module(linux)
+    top = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(sys.argv[1]))); os.makedirs(top, exist_ok=True); root = top + "/root"
+    try:
+        for d in root, top + "/draw": shutil.rmtree(d, True)
+        os.makedirs(root); gather(top, root); add(top, root, os.path.abspath(modus)); linux.build(sys.argv[1], files(root))
+        print("%s: %d MB" % (sys.argv[1], os.path.getsize(sys.argv[1]) >> 20))
+    finally:
+        if len(sys.argv) < 3: shutil.rmtree(top, True)
+if __name__ == "__main__": main()

@@ -3400,6 +3400,7 @@ t420_pod() {
   cp "$vessel/src/zero-bt.lisp" "$pd/members/bordeaux-threads/"
   printf '%s\n' '(asdf:defsystem :bordeaux-threads :components ((:file "zero-bt")))' > "$pd/members/bordeaux-threads/bordeaux-threads.asd"
   { echo "bordeaux-threads"; cat "$pd/order.txt.0"; } > "$pd/order.txt"
+  [[ -d $wdir/t420-sockets ]] && { cp -r "$wdir/t420-sockets" "$pd/members/"; echo "t420-sockets t420-desk" >> "$pd/order.txt"; }
   # the board's own glass/nostr (board_glass_nostr) where the libraries ask for glass/nostr.  (The
   # writer also takes glass/text and glass/fb for the desk's glass member, which carries both.)
   local as=""
@@ -3908,11 +3909,17 @@ EOF
     # the Zero's layer, many TCP connections and UDP over one receive pump, and SB-BSD-SOCKETS over
     # them.  Modus's copy if it has one, else vessel's (the rule kiln zero follows).
     local f src mnet=$modus/net vnet=$vessel/kernel/net
+    # In a pod they are a pea of their own, right after the desk: cl-transport's layer calls them.
+    local ts=$tg scomp='(:file "tcp-conns") (:file "bare-sockets")'
+    if [[ $peas == 1 ]]; then
+      ts=$wdir/t420-sockets; mkdir -p "$ts"
+      printf '%s\n' "(asdf:defsystem :t420-sockets :serial t :components ($scomp))" > "$ts/t420-sockets.asd"; scomp=""
+    fi
     for f in tcp-conns bare-sockets; do
       if [[ -f $mnet/$f.lisp ]]; then src=$mnet/$f.lisp
       elif [[ -f $vnet/$f.lisp ]]; then src=$vnet/$f.lisp
       else die "kiln t420: no $f.lisp in $mnet or $vnet"; fi
-      cp "$src" "$tg/$f.lisp"
+      cp "$src" "$ts/$f.lisp"
     done
     gcomp=$(board_gateway_extras "$tg" zero-gateway t420) || exit 1
     # SSH into the desk and updates over it (vessel src/pc-update.lisp): conch's server on these sockets
@@ -3925,7 +3932,7 @@ EOF
         cp "$vessel/src/pc-live.lisp" "$modus/lib/live-structs.lisp" "$tg/"; ucomp+=' (:file "live-structs") (:file "pc-live")'; }
       [[ -f $vessel/src/pc-partition.lisp ]] && { cp "$vessel/src/pc-partition.lisp" "$tg/"; ucomp+=' (:file "pc-partition")'; }
     fi
-    printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ((:file \"tcp-conns\") (:file \"bare-sockets\") (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\") $ucomp))" > "$tg/t420-gateway.asd"
+    printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ($scomp (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\") $ucomp))" > "$tg/t420-gateway.asd"
     (cd "$wdir" && tar cf t420-gateway.tar t420-gateway)
     wsys+=(t420-gateway)
     [[ $peas == 1 ]] && podlast+=(t420-gateway)

@@ -8,7 +8,12 @@
 ;;;;            (boot/pea-plan.py)
 ;;;;   *CACHE*  a directory of peas kept between builds, NAME@SOURCE-ID.pea
 ;;;;   *POD*    the pod to write, or NIL for none
-;;;;   *OUT*    (optional) a directory to copy each pea to as NAME.pea
+;;;;   *OUT*    (optional) a directory to copy each pea to as NAME.pea; with lib/pea-net.lisp loaded,
+;;;;            also peas.set, which names them all
+;;;;   *SINCE*  (optional) the file *STRUCTS* wrote for the last release: its structures' slots keep
+;;;;            their places in these peas, so a desk running that release can take them live (modus
+;;;;            lib/pea.lisp, THE ORDER OF SLOTS)
+;;;;   *STRUCTS* (optional) a file to write this release's structures to: ((PEA (PACKAGE NAME SLOT ...) ...) ...)
 ;;;; A cached pea is reused when it has this member's source and the same systems of it (two
 ;;;; builds can want different ones: cl-transport with its event loop and without), depends on
 ;;;; the same peas, and its layer was built against what is installed here now (the members before it, at their sources, and this compiler).
@@ -18,9 +23,13 @@
 ;; The peas here are this build's own (its cache, written by it): their layers are used unsigned.
 ;; The image they go to is told the pod's SHA-256 instead (POD-INSTALL-IN-MEMORY :SHA256).
 (setq *pea-trust* :any)
+(when (fboundp 'pea-note-runtime) (funcall 'pea-note-runtime))      ; before any library is loaded here
 (defvar *t0* (get-internal-real-time))
 (defun kpw-ms (t0) (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second))
-(let ((peas nil) (made 0) (kept 0) (unloaded nil))
+(defvar *kpw-since* (and (boundp '*since*) (symbol-value '*since*)
+                         (with-open-file (s (symbol-value '*since*)) (let ((*read-eval* nil)) (read s)))))
+(defun kpw-structs (pea) (getf (find :source (pea-layers pea) :key (lambda (l) (getf l :kind)) :test-not #'eq) :structs :none))
+(let ((peas nil) (made 0) (kept 0) (unloaded nil) (structs nil))
   (dolist (m *plan*)
     (destructuring-bind (name dir deps systems files) m
       (let* ((t0 (get-internal-real-time))
@@ -29,28 +38,44 @@
              (source (cons (list :kind :source)
                            (mapcar (lambda (f) (cons f (%pea-read-file (concatenate 'string dir f)))) files)))
              (sid (pea-source-id (pea-from-octets (pea-build :name name :depends-on deps :systems sys :layers (list source)))))
-             (file (concatenate 'string *cache* name "@" sid ".pea"))
+             (since (cdr (assoc name *kpw-since* :test #'string=)))
+             (file (concatenate 'string *cache* name "@" sid
+                                (if since (concatenate 'string "+" (subseq (%pea-hex (pea-sha256 (%pea-octets-of-string (prin1-to-string since)))) 0 8)) "")
+                                ".pea"))
              (cached (and (probe-file file) (ignore-errors (pea-read file))))
              (reuse (and cached
                          (equal (mapcar (lambda (s) (getf s :name)) (getf (pea-manifest cached) :systems)) systems)
                          (equal (pea-depends-on cached) deps)
                          (pea-usable-layers cached)
+                         (listp (kpw-structs cached))      ; from before layers said it
                          t)))
         (if reuse
             (progn (pea-register cached) (push (list cached systems) unloaded) (incf kept))
-            (let* ((layer (progn
-                            (dolist (u (reverse unloaded)) (pea-load (first u) :systems (second u)))
-                            (setq unloaded nil)
-                            (pea-mvm-layer dir systems :depends-on deps)))
-                   (octets (pea-build :name name :depends-on deps :systems sys :layers (list source layer))))
+            (multiple-value-bind (layer order)
+                (progn
+                  (dolist (u (reverse unloaded)) (pea-load (first u) :systems (second u)))
+                  (setq unloaded nil)
+                  (pea-mvm-layer dir systems :name name :depends-on deps :structs since))
+             (let ((octets (pea-build :name name :depends-on deps :systems sys
+                                      :layers (list (if order (append source (list (cons +pea-struct-order+ order))) source)
+                                                    layer))))
+              (when order (format t "~&ORDER ~a: ~a~%" name (map 'string #'code-char order)))
               (ensure-directories-exist file)
               (%pea-write-file file octets)
               (pea-register (pea-from-octets octets))
-              (incf made)))
+              (incf made))))
+        (push (cons name (kpw-structs (pea-from-octets (%pea-read-file file)))) structs)
         (push (%pea-read-file file) peas)
         (when (and (boundp '*out*) (symbol-value '*out*))
           (%pea-write-file (concatenate 'string (symbol-value '*out*) name ".pea") (car peas)))
         (format t "~&PEA ~a ~a ~d ms~%" name (if reuse "cached" "made") (kpw-ms t0)))))
+  (when (and (boundp '*structs*) (symbol-value '*structs*))
+    (with-open-file (o (symbol-value '*structs*) :direction :output :if-exists :supersede)
+      (let ((*package* (find-package "KEYWORD"))) (format o "~s~%" (reverse structs)))))
+  (when (and (boundp '*out*) (symbol-value '*out*) (fboundp 'pea-set-build))
+    (let ((set (funcall 'pea-set-build (reverse peas))))
+      (%pea-write-file (concatenate 'string (symbol-value '*out*) "peas.set") set)
+      (format t "~&SET ~a ~d peas~%" (%pea-hex (pea-sha256 set)) (length peas))))
   (if *pod*
       (let ((pod (pod-build :name "t420-desk" :roots '("t420-desk") :members (nreverse peas))))
         (%pea-write-file *pod* pod)

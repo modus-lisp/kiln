@@ -15,6 +15,7 @@
 #   kiln ios [sim|device] the iPhone app: glass on the phone's screen (built here)
 #   kiln android          the Android app: the same, as an APK (built here)
 #   kiln mac ...          the Mac app: modus in a native window, running the desk
+#   kiln bootstrap --sd-image=OUT.img   a small disk that fetches the desk from a signed release
 #   kiln t420 --sd-image=OUT.img   the desk on a PC (ThinkPad T420): a disk to boot
 #   kiln peas SYSTEM...   peas of SYSTEM and what it needs: source + a compiled layer for
 #                         every kind of modus image (32-bit, x64, AArch64), one set for all
@@ -3328,6 +3329,15 @@ open(os.path.join(out, name + ".lisp"), "w").write("(" + " ".join(entries) + ")"
 EOF
 }
 
+# t420_fetch_forms -- the guest's half of t420_pieces: (kz-fetch BASE LIST), the octets or NIL
+t420_fetch_forms() {
+  # FNV-1a in two 16-bit halves: i386's fixnums are 30 bits, so h * 16777619 was a bignum at
+  # every byte -- 0.2 s a 16 KB piece under QEMU, 50x this.  (h*p mod 2^32, p = 2^24 + 403.)
+  echo '(defun kz-fnv (arr n) (let ((hi 33052) (lo 40389) (i 0)) (loop (when (>= i n) (return (+ (* hi 65536) lo))) (let* ((l (logxor lo (aref arr i))) (m (* l 403))) (setq hi (logand (+ (ash m -16) (* hi 403) (ash (logand l 255) 8)) 65535) lo (logand m 65535))) (setq i (+ i 1)))))'
+  echo '(defun kz-piece (url n hash) (let ((tries 0)) (loop (when (> tries 30) (return nil)) (let ((tb (modus-int::net-fetch-bytes url))) (when (and tb (= (cdr tb) n) (= (kz-fnv (car tb) n) hash)) (return (car tb)))) (setq tries (+ tries 1)))))'
+  echo '(defun kz-fetch (base m) (let* ((total (let ((s 0)) (dolist (e m s) (setq s (+ s (cadr e)))))) (v (make-array total :element-type (quote (unsigned-byte 8)))) (off 0)) (dolist (e m v) (let ((p (kz-piece (concatenate (quote string) base (car e)) (cadr e) (caddr e)))) (when (null p) (return nil)) (replace v p :start1 off) (setq off (+ off (cadr e)))))))'
+}
+
 # t420_list_forms VAR LIST.lisp -- forms that set VAR to the piece list LIST.lisp holds (as
 # t420_pieces writes it), a few KB per form
 t420_list_forms() {
@@ -3391,7 +3401,7 @@ pea_run() {
 # pod (boot/pea-write.lisp), reusing the peas in $KILN_STATE/peas that still hold.  Leaves
 # OUT/pod.lisp and OUT/peasrc.lisp, the piece lists of the pod and of lib/pea.lisp.
 t420_pod() {
-  local out=$1 sys=$2 wdir=$3 modus=$4 vessel=$5 pd=$1/podwork rev writer
+  local out=$1 sys=$2 wdir=$3 modus=$4 vessel=$5 pd=$1/podwork
   rm -rf "$pd"; mkdir -p "$pd"
   python3 "$ROOT/boot/t420-pod-members.py" "$sys" "$pd/members" > "$pd/order.txt.0" || die "kiln t420: cannot split the desk into its pod's members"
   # BORDEAUX-THREADS, first: vessel's zero-bt.lisp over modus's SB-THREAD, under the name
@@ -3407,8 +3417,15 @@ t420_pod() {
   [[ -d $wdir/t420-glass-nostr ]] && as="glass/nostr=t420-glass-nostr"
   [[ -d $wdir/t420-glass-audio ]] && as="${as:+$as }glass/audio=t420-glass-audio"
   # the board's own systems (podlast: t420-apps, t420-gateway), after everything
-  KILN_POD_AS="$as" KILN_POD_LAST="${podlast[*]}" python3 "$ROOT/boot/pea-plan.py" "$pd/members" "$wdir" t420-bt scribe glass cram brotli-pure \
-    < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln t420: cannot plan the pod"
+  pod_write "$out" "$pd" "$wdir" "$modus" "$vessel" "$as" t420-bt scribe glass cram brotli-pure
+}
+
+# pod_write OUT PODWORK WDIR MODUS VESSEL ALIASES SKIP... -- the pod OUT/t420-desk.pod, in pieces to be fetched, and
+# lib/pea.lisp beside it: of the members PODWORK/order.txt names, the libraries of WDIR but SKIP, and podlast's systems
+pod_write() {
+  local out=$1 pd=$2 wdir=$3 modus=$4 vessel=$5 as=$6 writer; shift 6
+  KILN_POD_AS="$as" KILN_POD_LAST="${podlast[*]}" python3 "$ROOT/boot/pea-plan.py" "$pd/members" "$wdir" "$@" \
+    < "$pd/order.txt" > "$pd/plan.lisp" || die "kiln: cannot plan the pod"
   # THE WRITER: a hosted CLI of the image's own modus (pea_writer): i386, or x64 for --x64
   writer=${KILN_PEA_WRITER:-}
   if [[ -z $writer ]]; then
@@ -3429,12 +3446,12 @@ $([[ -z $since ]] || echo "(defvar *since* \"$since\")")
 $([[ -z $update ]] || echo "(load \"$modus/lib/pea-net.lisp\") (defvar *out* \"$update/\")")
 (load "$ROOT/boot/pea-write.lisp")
 EOF
-  note "t420: writing the desk's pod ($(grep -c '^ ("' "$pd/plan.lisp") peas; those in $KILN_STATE/peas that hold are reused)"
+  note "writing the pod ($(grep -c '^ ("' "$pd/plan.lisp") peas; those in $KILN_STATE/peas that hold are reused)"
   # The writer holds every pea it replays; a pod with Lem in it outgrows the default heap
   MODUS_FASL_DIR="$pd/fasl" MODUS_PEA_DIR="$pd/unpack" "$writer" --dynamic-space-size "${KILN_PEA_WRITER_HEAP:-4096}" \
     --non-interactive --load "$pd/run.lisp" > "$pd/write.log" 2>&1 \
-    && [[ -s $out/t420-desk.pod ]] || die "kiln t420: writing the pod failed (see $pd/write.log)"
-  note "t420: $(grep -a '^POD' "$pd/write.log" | sed "s|$out/||")"
+    && [[ -s $out/t420-desk.pod ]] || die "kiln: writing the pod failed (see $pd/write.log)"
+  note "$(grep -a '^POD' "$pd/write.log" | sed "s|$out/||")"
   t420_pieces "$out" pod "$out/t420-desk.pod"
   t420_pieces "$out" peasrc "$modus/lib/pea.lisp"
 }
@@ -3455,6 +3472,155 @@ if m:
     if none:
         print("kiln: t420: WARNING: compiled from source, their layers declined (not this image's class or compiler): " + ' '.join(none))
 EOF
+}
+
+# x64_efi OUT MODUS VESSEL -- OUT/modus.efi, the bare 64-bit UEFI image cmd_t420 tells about, and OUT/modus.symmap
+X64_KNOBS="MODUS_NET_BUILD=1 MODUS_NET_NOAUTO=1 MODUS_NET_NOFETCH=1 MODUS_X64_JIT=1 MODUS_X64_BIG_HEAP=1 MODUS_X64_DYN_HEAP=1 MODUS_X64_GEN=1"
+x64_efi() {
+  local out=$1 modus=$2 vessel=$3
+  (cd "$modus" && env $X64_KNOBS MODUS_VESSEL="$vessel" MODUS_CL_REPL_OUT="$out/modus.efi" \
+     MODUS_SYMMAP="$out/modus.symmap" sbcl --dynamic-space-size 12288 --script mvm/build-uefi-cl-repl.lisp > "$out/image-build.log" 2>&1) \
+    || die "kiln: image build failed (see $out/image-build.log)"
+}
+
+cmd_bootstrap() {
+  # A PC MADE INTO A DESK FROM ALMOST NOTHING: a small disk image whose one system brings the network up, finds a
+  # signed release of the desk, writes it beside itself on the disk it was started from, and starts it
+  # (vessel src/pc-bootstrap.lisp).  It is the desk's own drivers and updater (kiln t420 --x64's files) with no desk:
+  # the packages of the windows are stood in for by names (boot/bootstrap-stubs.py).
+  local out_img="" workspace=0 port=8098 keep=0 channel="" card="" owners="" relays="" x f
+  local -a podlast=()
+  while [[ $# -gt 0 ]]; do
+    local arg=$1 val=""
+    [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
+    case $arg in
+      --sd-image|--image) out_img=${val:?--sd-image=OUT.img} ;;
+      --channel) channel=${val:?--channel=NAME} ;;
+      --owner) owners+="${owners:+ }${val:?--owner=NPUB}" ;;
+      --relay) relays+="${relays:+ }${val:?--relay=URL}" ;;
+      --card) card=${val:?--card=DIR} ;;
+      --workspace) workspace=1 ;;
+      --port) port=${val:?--port=N} ;;
+      --keep) keep=1 ;;
+      -h|--help)
+        cat >&2 <<'USAGE'
+kiln bootstrap --sd-image=OUT.img --channel=NAME [--owner=NPUB] [--relay=URL] [--card=DIR]
+               [--workspace] [--port=N] [--keep]
+  — a small disk image that makes a 64-bit UEFI PC into the desk: written to a USB stick or a disk and
+    started, it gets an address over a wired network, finds the newest signed release of NAME, writes its
+    whole system to that same disk and restarts into it.  From there the desk updates itself.
+
+  --sd-image=OUT.img  the disk to write (dd if=OUT.img of=/dev/sdX bs=4M conv=fsync), 2 GB or larger: this
+                      ERASES what is on it.  Started, it uses all of that disk, and touches no other
+  --channel=NAME      what the releases are called (kiln t420 --channel, boot/release.lisp)
+  --owner=NPUB        whose releases to trust; repeatable.  They can run anything on the machine
+  --relay=URL         a nostr relay to look for them on (wss:// or ws://); repeatable
+                      Both go in CONFIG.TXT on the disk, where any computer can change them; without them
+                      the screen says so and nothing is asked of anybody
+  --card=DIR          take DIR/CONFIG.TXT for the disk's, the owners and relays added to it
+  --workspace         build from the sibling checkouts as they are
+  --port=N            the port this machine serves the files on to the QEMU guest that installs them (8098)
+  --keep              keep the build directory ($KILN_STATE/bootstrap)
+USAGE
+        return 0 ;;
+      *) die "kiln bootstrap: unknown argument $arg (try --help)" ;;
+    esac
+    shift
+  done
+  [[ -n $out_img && -n $channel ]] || die "kiln bootstrap: --sd-image=OUT.img and --channel=NAME are required (try --help)"
+  [[ $channel != *[\"\\]* ]] || die "kiln bootstrap: --channel=NAME"
+  [[ -z $card || -f $card/CONFIG.TXT ]] || die "kiln bootstrap: no $card/CONFIG.TXT"
+  for x in $owners; do [[ $x =~ ^(npub1[a-z0-9]{58}|[0-9a-f]{64})$ ]] || die "kiln bootstrap: --owner is an npub or 64 hex digits"; done
+  for x in $relays; do [[ $x =~ ^wss?://[^\ ]+$ ]] || die "kiln bootstrap: --relay is wss://... or ws://..."; done
+  out_img=$(realpath -m "$out_img")
+  for x in sbcl git python3 qemu-system-x86_64 mformat mcopy; do command -v "$x" >/dev/null 2>&1 || die "kiln bootstrap: missing $x"; done
+  local -a withs=(cl-nostr cl-nostr/release fs-fat cram)
+  if [[ $workspace == 0 ]]; then
+    KILN_ROOT=$(zero_sources vessel modus -- cl-nostr fs-fat cram) || exit 1
+    note "bootstrap: sources at repos.lock's pins in $KILN_ROOT"
+  fi
+  local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel} out=$KILN_STATE/bootstrap
+  [[ -f $vessel/src/pc-bootstrap.lisp ]] || die "kiln bootstrap: $vessel has no src/pc-bootstrap.lisp"
+  local wdir=$out/with pd=$out/podwork lock; rm -rf "$out"; mkdir -p "$wdir" "$pd/members"; lock=$(mktemp)
+  python3 "$ROOT/boot/image-deps.py" --out "$wdir" --root "$KILN_ROOT" --lock "$lock" \
+    --archives "$modus/test/ladder/tars" $(for x in "$HOME"/quicklisp/dists/*/archives; do [[ -d $x ]] && printf -- '--archives %s ' "$x"; done) \
+    "${withs[@]}" > "$wdir/packages.json" || { rm -f "$lock"; die "kiln bootstrap: cannot resolve ${withs[*]}"; }
+  rm -f "$lock"
+  # THE DRIVERS, before the libraries (t420-entropy.lisp is there when natrium looks for a source)
+  local board="t420 t420-usb t420-usb-disk t420-data t420-entropy t420-net pc-xhci pc-base pc-hid pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-remote"
+  local last="pc-update pc-live pc-live-system pc-partition pc-bootstrap"
+  boot_system() {                                 # DIR NAME FILE...: NAME.asd over DIR/FILE.lisp
+    local d=$1 n=$2; shift 2
+    printf '(asdf:defsystem :%s :serial t :components (%s))\n' "$n" "$(printf '(:file "%s") ' "$@")" > "$d/$n.asd"
+  }
+  local b=$pd/members/bootstrap-board l=$wdir/bootstrap n=$pd/members/t420-sockets t=$pd/members/bordeaux-threads
+  mkdir -p "$b" "$l" "$n" "$t"
+  for f in $board; do cp "$vessel/src/$f.lisp" "$b/"; done
+  for f in $last; do cp "$vessel/src/$f.lisp" "$l/"; done
+  python3 "$ROOT/boot/bootstrap-stubs.py" $(for f in $board $last; do printf '%s ' "$vessel/src/$f.lisp"; done) > "$b/no-desk.lisp"
+  boot_system "$b" bootstrap-board no-desk $board
+  for f in tcp-conns bare-sockets; do
+    if [[ -f $modus/net/$f.lisp ]]; then cp "$modus/net/$f.lisp" "$n/"; else cp "$vessel/kernel/net/$f.lisp" "$n/"; fi
+  done
+  boot_system "$n" t420-sockets tcp-conns bare-sockets
+  cp "$vessel/src/zero-bt.lisp" "$t/"; boot_system "$t" bordeaux-threads zero-bt
+  local cab=${KILN_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+  [[ -s $cab ]] && ! grep -q '["\\]' "$cab" || die "kiln bootstrap: no CA bundle at $cab that can be a Lisp string (KILN_CA_BUNDLE names one)"
+  { printf '(in-package :cl-user)\n(setf *bs-ca-bundle* "'; cat "$cab"; printf '")\n(bs-trust)\n'; } > "$l/roots.lisp"
+  cp "$modus/lib/live-structs.lisp" "$l/"
+  boot_system "$l" bootstrap ${last/pc-live /live-structs pc-live } roots
+  podlast=(bootstrap)
+  printf '%s\n' "bordeaux-threads" "bootstrap-board" "t420-sockets bootstrap-board" > "$pd/order.txt"
+  local x64=1 since="" update=""
+  pod_write "$out" "$pd" "$wdir" "$modus" "$vessel" ""
+  export MODUS_X64_THREADS=1
+  if [[ -n ${KILN_X64_EFI:-} ]]; then cp "$KILN_X64_EFI" "$out/modus.efi"       # one made before of the same modus and knobs
+  else note "bootstrap: building the x64 UEFI image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"; x64_efi "$out" "$modus" "$vessel"; fi
+  local base="http://10.0.2.2:$port/"
+  { echo '(run-net-pipeline)'
+    t420_fetch_forms
+    echo "(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/peasrc.lisp")))) (unless *kz-tar* (error \"lib/pea.lisp did not arrive\")) (modus-int::%it-eval-source (map (quote string) (function code-char) *kz-tar*) \"pea.lisp\") (setq *kz-tar* nil) :pea)"
+    t420_list_forms '*kz-list*' "$out/pod.lisp"
+    echo "(progn (setq *kz-tar* (kz-fetch \"$base\" *kz-list*)) (setq *kz-list* nil) (unless *kz-tar* (error \"the pod did not arrive\")) :pod-fetched)"
+    echo "(progn (defvar *kz-pod* nil) (setq *kz-pod* (pod-vouched *kz-tar* \"$(sha256sum "$out/t420-desk.pod" | cut -c1-64)\")) (setq *kz-tar* nil) :vouched)"
+    echo "(let ((t0 (get-internal-real-time)) (r (handler-bind ((error (lambda (e) (format t \"~&POD-SIGNALLED ~a: ~a~%\" (type-of e) e)))) (pod-install-in-memory (shiftf *kz-pod* nil))))) (list :pod (mapcar (lambda (m) (list (getf m :name) (getf m :layer-files))) r) :ms (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second)))"
+    # nothing is asked of anybody whom CONFIG.TXT does not name, and nothing listens
+    echo "(progn (setq *lv-channel* \"$channel\" *lv-build* 0 *t4-remote-control* nil *t4-remote-default* nil *t4-remote-on* nil *t4-ntp-server* nil *t4-log-udp* nil *kiln-time-zone* 0 *t4-cmd-lba* nil) :bootstrap-set)"
+    echo '(progn (setq modus-int::*core-restart-hook* (quote bs-main)) :bootstrap)'
+    echo '(save-and-die nil)'
+  } > "$out/forms.txt"
+  ( cd "$out" && exec python3 -m http.server "$port" --bind 127.0.0.1 ) > "$out/http.log" 2>&1 &
+  local srv=$!
+  sleep 1; kill -0 "$srv" 2>/dev/null || die "kiln bootstrap: port $port is in use; pick another with --port=N"
+  note "bootstrap: installing it into the image under QEMU"
+  (cd "$modus" && CORE_FORMS="$out/forms.txt" CORE_LOG="$out/core-serial.log" QEMU_MEM="${KILN_INSTALL_MEM:-3072}" QEMU_CPU=SandyBridge CORE_BASE=0x38000000 \
+     QEMU_EXTRA="${KILN_QEMU_ACCEL:+$KILN_QEMU_ACCEL }-device e1000,netdev=n0 -netdev user,id=n0" \
+     python3 scripts/uefi-core.py "$out/modus.efi" "$out/modus.core" > "$out/core.log" 2>&1) \
+    || { kill "$srv" 2>/dev/null || true; die "kiln bootstrap: building the core failed (see $out/core.log and $out/core-serial.log)"; }
+  kill "$srv" 2>/dev/null || true
+  for x in '^(:POD (' ':BOOTSTRAP'; do grep -aq "$x" "$out/core-serial.log" || die "kiln bootstrap: the install did not finish (see $out/core-serial.log); no disk written"; done
+  t420_pod_report "$out/core-serial.log"
+  if [[ -n $card ]]; then tr -d '\r' < "$card/CONFIG.TXT" > "$out/config"; else cat > "$out/config" <<'EOF'
+# Settings for this disk's system, read when it starts.
+# One "name = value" to a line. Take off the # to use one.
+
+# Hours from UTC: -5, 1, 5.5 ...
+#time-zone = 0
+
+# New releases of the desk, once it runs: off, ask (fetched, and you say when) or auto (used by themselves)
+#updates = ask
+EOF
+  fi
+  { echo; echo "# Whose releases are trusted: nostr npubs, with a space between two. They can run anything on this machine;"
+    echo "# so can the keys they list as releasers"; if [[ -n $owners ]]; then echo "update-owners = $owners"; else echo "#update-owners = npub1"; fi
+    echo; echo "# The nostr relays where releases are looked for"; if [[ -n $relays ]]; then echo "update-relays = $relays"; else echo "#update-relays = wss://"; fi; } >> "$out/config"
+  sed -i 's/$/\r/' "$out/config"
+  local first=$modus/boot/efi-first
+  python3 "$first/sums.py" "$out/modus.efi" "$out/modus.core" "$out/modus.sum" > /dev/null \
+    && python3 "$ROOT/boot/bootstrap-disk.py" "$first/BOOTX64.EFI" "$out/modus.efi" "$out/modus.sum" "$out/modus.core" "$out/config" "$out_img" > "$out/disk.log" 2>&1 \
+    || die "kiln bootstrap: writing the disk failed: $(tail -1 "$out/disk.log" 2>/dev/null)"
+  note "bootstrap: $(cat "$out/disk.log")"
+  [[ $keep == 1 ]] || rm -rf "$out"
 }
 
 cmd_t420() {
@@ -3708,8 +3874,9 @@ EOF
   # Memory: the young space, snapshot and browsed (vessel's memory-app.lisp)
   cp "$vessel/src/memory-app.lisp" "$sys/src/memory-app.lisp"
   cp "$vessel/src/app.lisp" "$sys/src/app.lisp"
-  cp "$vessel/src/t420-desk.lisp" "$sys/src/t420-desk.lisp"
-  # --x64: the UEFI platform layer, LAST (it replaces i386 calls of t420.lisp and t420-desk.lisp)
+  cp "$vessel/src/t420-net.lisp" "$vessel/src/t420-desk.lisp" "$sys/src/"
+  # --x64: the UEFI platform layer, LAST (it replaces i386 calls of t420.lisp and t420-desk.lisp); its half
+  # that needs no desk is pc-base.lisp, before the drivers
   [[ $x64 == 1 ]] && cp "$vessel/src/t420-x64.lisp" "$sys/src/t420-x64.lisp"
   # ... and xHCI's keyboards and mice, for a PC newer than the T420 (vessel src/pc-xhci.lisp)
   [[ $x64 == 1 && -f $vessel/src/pc-xhci.lisp ]] && cp "$vessel/src/pc-xhci.lisp" "$sys/src/pc-xhci.lisp"
@@ -3731,7 +3898,7 @@ EOF
     cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
     cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
   fi
-  local pcf="pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-screenshot pc-film pc-look pc-session"
+  local pcf="pc-base pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-screenshot pc-film pc-look pc-session"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
@@ -3780,7 +3947,7 @@ EOF
      (:file "quill-package") (:file "quill-port") (:file "quill-keys") (:file "quill-buffer")
      (:file "quill-history") (:file "quill-render") (:file "quill-editor")
      (:file "glass-term") (:file "zero-term") (:file "zero-rfbs")
-     (:file "t420-remote") (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-desk")))))
+     (:file "t420-remote") (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-net") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   # the Wi-Fi station's structures before the driver (t420-wifi) that sets their slots
@@ -3984,11 +4151,10 @@ EOF
   if [[ $x64 == 1 ]]; then
     # --x64: the bare x86-64 UEFI image, the same network built in and not started, the runtime
     # JIT on (MODUS_X64_JIT: runtime DEFUNs go native, and the core carries the code)
-    local knobs="MODUS_NET_BUILD=1 MODUS_NET_NOAUTO=1 MODUS_NET_NOFETCH=1 MODUS_X64_JIT=1 MODUS_X64_BIG_HEAP=1 MODUS_X64_DYN_HEAP=1 MODUS_X64_GEN=1"
     # what is in the image below the peas, for a desk to tell another one by: modus but its proofs, documents
     # and tests, vessel's kernel files, the knobs above, what this image carries of threads, and the fonts
     core_id=$( { local d; for d in "$modus" "$vessel/kernel"; do (cd "$d" && git ls-files -s -- . ':(exclude)proof' ':(exclude)docs' ':(exclude)test' ':(exclude)org' ':(exclude)*.md' && git diff HEAD -- .); done
-      echo "$knobs threads=${MODUS_X64_THREADS:-0}"; cat "$out"/*.ttf; } 2>/dev/null | sha256sum | cut -c1-32)
+      echo "$X64_KNOBS threads=${MODUS_X64_THREADS:-0}"; cat "$out"/*.ttf; } 2>/dev/null | sha256sum | cut -c1-32)
     note "t420: building the x64 UEFI image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"
     # MODUS_X64_BIG_HEAP: two ~216 MB semispaces instead of 104 MB (the browser's libraries did not
     # fit), the saved core at 0x38000000 -- so the machine needs ~1.1 GB (a T420 has 2 GB or more)
@@ -3997,9 +4163,7 @@ EOF
     # the fixed layout (and no core: its heap base differs). A modus without it ignores the knob.
     # MODUS_X64_GEN: the generational collector (the desk tenures its restored core at start-up,
     # vessel t420-desk.lisp %T4-GEN-GC-START; a modus without bare support ignores the knob)
-    (cd "$modus" && env $knobs MODUS_VESSEL="$vessel" MODUS_CL_REPL_OUT="$out/modus.efi" \
-       MODUS_SYMMAP="$out/modus.symmap" sbcl --dynamic-space-size 12288 --script mvm/build-uefi-cl-repl.lisp > "$out/image-build.log" 2>&1) \
-      || die "kiln t420: image build failed (see $out/image-build.log)"
+    x64_efi "$out" "$modus" "$vessel"
   else
   note "t420: building the i386 image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"
   (cd "$modus" && MODUS_NET_BUILD=1 MODUS_NET_NOAUTO=1 MODUS_NET_NOFETCH=1 MODUS_VESSEL="$vessel" MODUS_I386_JIT=1 \
@@ -4011,11 +4175,7 @@ EOF
   # THE CORE: the image installs the desk from here, then saves itself
   local base="http://10.0.2.2:$port/"
   { echo '(run-net-pipeline)'
-    # FNV-1a in two 16-bit halves: i386's fixnums are 30 bits, so h * 16777619 was a bignum at
-    # every byte -- 0.2 s a 16 KB piece under QEMU, 50x this.  (h*p mod 2^32, p = 2^24 + 403.)
-    echo '(defun kz-fnv (arr n) (let ((hi 33052) (lo 40389) (i 0)) (loop (when (>= i n) (return (+ (* hi 65536) lo))) (let* ((l (logxor lo (aref arr i))) (m (* l 403))) (setq hi (logand (+ (ash m -16) (* hi 403) (ash (logand l 255) 8)) 65535) lo (logand m 65535))) (setq i (+ i 1)))))'
-    echo '(defun kz-piece (url n hash) (let ((tries 0)) (loop (when (> tries 30) (return nil)) (let ((tb (modus-int::net-fetch-bytes url))) (when (and tb (= (cdr tb) n) (= (kz-fnv (car tb) n) hash)) (return (car tb)))) (setq tries (+ tries 1)))))'
-    echo '(defun kz-fetch (base m) (let* ((total (let ((s 0)) (dolist (e m s) (setq s (+ s (cadr e)))))) (v (make-array total :element-type (quote (unsigned-byte 8)))) (off 0)) (dolist (e m v) (let ((p (kz-piece (concatenate (quote string) base (car e)) (cadr e) (caddr e)))) (when (null p) (return nil)) (replace v p :start1 off) (setq off (+ off (cadr e)))))))'
+    t420_fetch_forms
     if [[ $peas == 1 ]]; then echo '(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) :tar)'; else
     echo "(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/tar.lisp")))) (if *kz-tar* (length *kz-tar*) (error \"t420: the desk system did not arrive\")))"
     fi
@@ -4863,6 +5023,7 @@ case "${1:-}" in
   android) shift; cmd_android "$@" ;;
   zero) shift; cmd_zero "$@" ;;
   t420) shift; cmd_t420 "$@" ;;
+  bootstrap) shift; cmd_bootstrap "$@" ;;
   peas) shift; cmd_peas "$@" ;;
   desktop) shift; cmd_desktop "$@" ;;
   profiles) shift; cmd_profiles ;;

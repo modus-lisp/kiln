@@ -30,7 +30,7 @@ LEAVE = re.compile(r"/(%s)/[^/]*\.(apk|odex|vdex|art)$|/(%s)/oat/|^/apex/com\.an
     r"|(vintf/manifest|vendor/etc/init)/(rild|hostapd|boringssl|hwc3|bluetooth|contexthub|face|android.hardware.(graphics.(allocator|gralloc3)|audio@|audio.service.rc"
     r"|biometrics.fingerprint|camera|wifi|gnss|sensors|atrace|drm|gatekeeper@1|media.c2@1.0-service-gold|thermal))")
 FEATURES = re.compile(r"hardware\.(bluetooth|camera|location.gps|sensor|telephony)|software.(telecom|app_widgets|backup|companion_device_setup|controls|credentials|device_lock|live_wallpaper|managed_users|midi|print|voice_recognizers)")
-SAID = """service.sf.prime_shader_cache=0 debug.sf.nobootanimation=1 ro.hardware.egl=angle ro.hardware.vulkan=pastel
+SAID = """service.sf.prime_shader_cache=0 debug.sf.nobootanimation=1 ro.hardware.egl=angle ro.hardware.vulkan=pastel ro.opengles.version=196609
 ro.surface_flinger.running_without_sync_framework=true ro.sf.lcd_density=160 ro.zygote=zygote64 ro.apex.updatable=false apexd.status=ready
 ro.product.cpu.abilist=x86_64 ro.product.cpu.abilist64=x86_64 ro.product.cpu.abilist32= ro.product.cpu.abi=x86_64
 ro.product.name=modus ro.product.device=modus ro.product.brand=Android ro.product.manufacturer=modus ro.product.model=modus

@@ -29,6 +29,10 @@
 (defvar *kpw-since* (and (boundp '*since*) (symbol-value '*since*)
                          (with-open-file (s (symbol-value '*since*)) (let ((*read-eval* nil)) (read s)))))
 (defun kpw-structs (pea) (getf (find :source (pea-layers pea) :key (lambda (l) (getf l :kind)) :test-not #'eq) :structs :none))
+;; A repository of two peas (NAME, NAME+2), the first from the cache: loading that one defined all the
+;; repository's systems, with their files where the cached pea is unpacked, and what is loaded from
+;; there is not the library at DIR, so none of it was recorded.  Forget those, so that they are found at DIR.
+(defun kpw-own-definitions (systems) (mapc #'asdf:clear-system systems))
 (let ((peas nil) (made 0) (kept 0) (unloaded nil) (structs nil))
   (dolist (m *plan*)
     (destructuring-bind (name dir deps systems files) m
@@ -55,7 +59,10 @@
                 (progn
                   (dolist (u (reverse unloaded)) (pea-load (first u) :systems (second u)))
                   (setq unloaded nil)
+                  (kpw-own-definitions systems)
                   (pea-mvm-layer dir systems :name name :depends-on deps :structs since))
+             ;; a layer of nothing replays nothing: every desk would read the source, and only be slower
+             (unless (cdr layer) (error (format nil "~a: nothing of it was recorded" name)))
              (let ((octets (pea-build :name name :depends-on deps :systems sys
                                       :layers (list (if order (append source (list (cons +pea-struct-order+ order))) source)
                                                     layer))))

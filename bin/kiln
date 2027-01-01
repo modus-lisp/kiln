@@ -4303,6 +4303,8 @@ print('(modus-int::perf-image-names 0 :end)')
 PY
       fi
       echo '(list :jit-eager (modus-int::%jit-eager-all))'
+      # and the calls between them, which a desk, its threads running, would leave on their bridges (modus mvm-eval SETTLING)
+      echo '(list :calls-settled (if (fboundp (quote modus-int::%jit-settle-bridges)) (funcall (quote modus-int::%jit-settle-bridges)) 0))'
       echo '(save-and-die nil)'
     else
       echo '(let ((n (modus-int::%jit-eager-all))) (list :jit-eager n modus-int::*n386-translated* (- modus-int::*n386-ptr* #x12000000) modus-int::*n386-why* (length modus-int::*n386-refused*)))'

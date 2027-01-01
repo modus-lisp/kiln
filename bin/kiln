@@ -3242,7 +3242,8 @@ EOF
     [[ $updates != 1 ]] || cat >> "$cfg" <<'EOF'
 
 # New releases of this system, taken while it runs. The Updates window does the same.
-# off, ask (fetched, and you say when) or auto (used by themselves)
+# off, ask (fetched, and you say when) or auto (used by themselves; for a whole new system the desk
+# restarts, once it has been left alone for five minutes and nothing is open that would be lost)
 #updates = ask
 
 # Whose releases are trusted: nostr npubs, with a space between two. They can run anything on this machine;

@@ -3879,6 +3879,7 @@ EOF
   cp "$vessel/src/t420-video-mpeg2.lisp" "$sys/src/t420-video-mpeg2.lisp"
   cp "$vessel/src/t420-video-vc1.lisp" "$sys/src/t420-video-vc1.lisp"
   cp "$vessel/src/t420-remote.lisp" "$sys/src/t420-remote.lisp"
+  cp "$vessel/src/desk-settings.lisp" "$sys/src/desk-settings.lisp"
   cp "$vessel/src/t420-settings.lisp" "$sys/src/t420-settings.lisp"
   # Files: warren over the data volume (warren from --with, installed after), and file shares
   # on the network mounted beside it (cl-smb from --with)
@@ -3911,7 +3912,7 @@ EOF
     cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
     cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
   fi
-  local pcf="pc-base pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power pc-power-menu t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-screenshot pc-film pc-look pc-session"
+  local pcf="pc-base pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power pc-power-menu t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-shot-card pc-screenshot pc-film pc-look pc-session"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
@@ -3960,7 +3961,7 @@ EOF
      (:file "quill-package") (:file "quill-port") (:file "quill-keys") (:file "quill-buffer")
      (:file "quill-history") (:file "quill-render") (:file "quill-editor")
      (:file "glass-term") (:file "zero-term") (:file "zero-rfbs")
-     (:file "t420-remote") (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-net") (:file "t420-desk")))))
+     (:file "t420-remote") (:file "desk-settings") (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-net") (:file "t420-desk")))))
 EOF
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   # the Wi-Fi station's structures before the driver (t420-wifi) that sets their slots

@@ -33,7 +33,7 @@ illatio         main             876dd893f8914d70eddabb05c0220dba865fbaff
 json-simple     master           d0c93e8b5c6d391c3588a5e815d07c4c0b4102a7
 loom            master           a2f8215d4d287e34403ce4157e0486bef781b4c9
 mill            master           fc68d84c3e37cf35efbced92f28d9f898893d561
-modus           main             eedb81ddc543bbb55ef98851883d1fc113490792
+modus           main             b00dabed21b8956eeb8357dbe0b2f1092c1e2ab7
 modus-swank     main             fc38db545a310683b7b5ff1d7f4963bd2eb44c11
 natrium         master           79d44b6c28ef905aaa5c22fcde925d222468ce72
 operandi        main             e7b8e326fd0a30cf8b32495dc4d71011760356f0
@@ -53,7 +53,7 @@ spool           master           77ab8a23439bcc2d2f1d8697d4225eb2f4fcb68c
 stage           main             eef665213ebd38b138390f9585bc0e9872d5709a
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             10f7fff01f0d2939c2de88b881225efa570c1b6e
+vessel          main             1fb375c28f7535681228b6026a0183ec1332ce62
 warp            master           3279b7613c2cf3a06af0325323bf37b0a9864d81
 warren          master           80473bf040ecc336eb51ff0c23a44e098c9ba9a2
 webp-pure       master           ccdd7df6b90efb3a550685c4c720e97805c9fda5

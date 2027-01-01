@@ -3466,7 +3466,7 @@ import re, sys
 t = open(sys.argv[1], errors='replace').read()
 m = re.search(r'^\(:POD \((.*?)\)\) :MS (\d+)', t, re.M | re.S)
 if m:
-    ps = re.findall(r'\("([^"]+)" (\d+)', m.group(1) + ')')
+    ps = re.findall(r'\((?::NAME )?"([^"]+)" (?::LAYER-FILES )?(\d+)', m.group(1) + ')')
     none = [n for n, k in ps if k == '0']
     print('kiln: t420: the pod installed in %d s: %d files replayed, in %d of %d peas'
           % (int(m.group(2)) // 1000, sum(int(k) for _, k in ps), len(ps) - len(none), len(ps)))
@@ -3576,15 +3576,23 @@ USAGE
   pod_write "$out" "$pd" "$wdir" "$modus" "$vessel" ""
   export MODUS_X64_THREADS=1
   if [[ -n ${KILN_X64_EFI:-} ]]; then cp "$KILN_X64_EFI" "$out/modus.efi"       # one made before of the same modus and knobs
-  else note "bootstrap: building the x64 UEFI image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"; x64_efi "$out" "$modus" "$vessel"; fi
+  else note "bootstrap: building the x64 UEFI image from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"; MODUS_COMPILER=module MODUS_COMPILER_MODULE_OUT="$out/compiler.lisp" x64_efi "$out" "$modus" "$vessel"; fi
+  # That image has no compiler (MODUS_COMPILER=module), a third of its size, so nothing below may need one: the
+  # libraries come compiled, and so do the packages modus itself keeps as text for who asks (ASDF, SB-*, SCL)
+  local writer=${KILN_PEA_WRITER:-}; [[ -n $writer ]] || writer=$(pea_writer "$modus" "$vessel" x64) || exit 1
+  printf '(load "%s/lib/pea.lisp")\n(print (pea-surfaces-pack "%s/surfaces.pea"))\n(format t "~&SURFACES ~a~%%" (pea-id (pea-read "%s/surfaces.pea")))\n' "$modus" "$out" "$out" > "$pd/surfaces.lisp"
+  MODUS_FASL_DIR="$pd/fasl-surfaces" "$writer" --script "$pd/surfaces.lisp" > "$pd/surfaces.log" 2>&1
+  local surfaces; surfaces=$(sed -n 's/^SURFACES //p' "$pd/surfaces.log"); [[ $surfaces =~ ^[0-9a-f]{64}$ ]] || die "kiln bootstrap: packing modus's surfaces failed (see $pd/surfaces.log)"
+  t420_pieces "$out" surfaces "$out/surfaces.pea"
   local base="http://10.0.2.2:$port/"
   { echo '(run-net-pipeline)'
-    t420_fetch_forms
-    echo "(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) (setq *kz-tar* (kz-fetch \"$base\" (quote $(cat "$out/peasrc.lisp")))) (unless *kz-tar* (error \"lib/pea.lisp did not arrive\")) (modus-int::%it-eval-source (map (quote string) (function code-char) *kz-tar*) \"pea.lisp\") (setq *kz-tar* nil) :pea)"
+    echo "(progn (setq modus-int::*tar-block-size* 512) (defvar *kz-tar* nil) (setq *kz-tar* (modus-int::net-fetch-pieces \"$base\" (quote $(cat "$out/surfaces.lisp")))) (unless *kz-tar* (error \"modus's surfaces did not arrive\")) :surfaces-fetched)"
+    echo "(progn (modus-int::pea-vouch \"$surfaces\") (modus-int::pea-preload *kz-tar*) (find-package \"SCL\") (find-package \"SB-THREAD\") (find-package \"ASDF\") (cl-user::%ensure-gray-streams) (modus-int::pea-preload-clear) :surfaces)"
     t420_list_forms '*kz-list*' "$out/pod.lisp"
-    echo "(progn (setq *kz-tar* (kz-fetch \"$base\" *kz-list*)) (setq *kz-list* nil) (unless *kz-tar* (error \"the pod did not arrive\")) :pod-fetched)"
-    echo "(progn (defvar *kz-pod* nil) (setq *kz-pod* (pod-vouched *kz-tar* \"$(sha256sum "$out/t420-desk.pod" | cut -c1-64)\")) (setq *kz-tar* nil) :vouched)"
-    echo "(let ((t0 (get-internal-real-time)) (r (handler-bind ((error (lambda (e) (format t \"~&POD-SIGNALLED ~a: ~a~%\" (type-of e) e)))) (pod-install-in-memory (shiftf *kz-pod* nil))))) (list :pod (mapcar (lambda (m) (list (getf m :name) (getf m :layer-files))) r) :ms (round (* 1000 (- (get-internal-real-time) t0)) internal-time-units-per-second)))"
+    echo "(progn (setq *kz-tar* (modus-int::net-fetch-pieces \"$base\" *kz-list*)) (setq *kz-list* nil) (unless *kz-tar* (error \"the pod did not arrive\")) :pod-fetched)"
+    echo "(progn (defvar *kz-pod* nil) (setq *kz-pod* (modus-int::pod-vouched *kz-tar* \"$(sha256sum "$out/t420-desk.pod" | cut -c1-64)\")) (setq *kz-tar* nil) :vouched)"
+    echo "(progn (defvar *kz-t0* (get-internal-real-time)) (setq *kz-pod* (modus-int::pod-install-in-memory *kz-pod*)) (list :pod *kz-pod* :ms (round (* 1000 (- (get-internal-real-time) *kz-t0*)) internal-time-units-per-second)))"
+    echo "(progn (setq *kz-pod* nil) :installed)"
     # nothing is asked of anybody whom CONFIG.TXT does not name, and nothing listens
     echo "(progn (setq *lv-channel* \"$channel\" *lv-build* 0 *t4-remote-control* nil *t4-remote-default* nil *t4-remote-on* nil *t4-ntp-server* nil *t4-log-udp* nil *kiln-time-zone* 0 *t4-cmd-lba* nil) :bootstrap-set)"
     echo '(progn (setq modus-int::*core-restart-hook* (quote bs-main)) :bootstrap)'

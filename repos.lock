@@ -27,7 +27,7 @@ fs-apple        master           639b6271e2d654e003b2dde175de8c87a6723570
 fs-ext4         main             86accce110d0cfbfa376680bdedca1ee261c4341
 fs-fat          main             7a6a75bbc9fd2290b4163f0148dfef40dc6f5d2d
 gesso           master           b1aed751c1dce5e4565b8d74862bf9423c19ffc7
-glass           master           99e26296b8360399bf2fb1f10782abecbb37042a
+glass           master           27d2301ecf28e89a28af747da797c57c84b47cf7
 glass-apps      master           9151946b6bd63dc3b839c25f50a1e9925e93555b
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
 glass-webrtc    master           2ab923663d306098e3824721476d3bd5bdb9738f

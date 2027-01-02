@@ -33,6 +33,19 @@
 ;; repository's systems, with their files where the cached pea is unpacked, and what is loaded from
 ;; there is not the library at DIR, so none of it was recorded.  Forget those, so that they are found at DIR.
 (defun kpw-own-definitions (systems) (mapc #'asdf:clear-system systems))
+;; WHO MADE A CACHED PEA is beside it, in PEA.by: (WRITER FUNCTIONS-KEPT-AS-SOURCE).  One that kept some
+;; is made again by another writer: most such functions are a compiler's fault, and with it mended they
+;; stayed as they were, for the pea's own source had not changed (an image with no compiler stopped at one).
+(defvar *kpw-writer* (let ((argv (find-symbol "*POSIX-ARGV*" "SB-EXT"))) (or (and argv (boundp argv) (car (symbol-value argv))) "")))
+(defun kpw-by (file) (ignore-errors (with-open-file (s (concatenate 'string file ".by")) (let ((*read-eval* nil)) (read s)))))
+(defun kpw-note-by (file kept)
+  (with-open-file (o (concatenate 'string file ".by") :direction :output :if-exists :supersede)
+    (format o "~s~%" (list *kpw-writer* kept))))
+(defun kpw-holds-p (by) (and (consp by) (consp (cdr by)) (or (eql (second by) 0) (equal (first by) *kpw-writer*))))
+(defun kpw-kept-in (said)
+  "How many functions the writer says it kept as source (PEA-MVM-LAYER)."
+  (let ((e (search " kept as source, compiled at each load" said)))
+    (if e (let ((b (search "pea: " said :end2 e :from-end t))) (parse-integer said :start (+ b 5) :junk-allowed t)) 0)))
 (let ((peas nil) (made 0) (kept 0) (unloaded nil) (structs nil))
   (dolist (m *plan*)
     (destructuring-bind (name dir deps systems files) m
@@ -46,7 +59,8 @@
              (file (concatenate 'string *cache* name "@" sid
                                 (if since (concatenate 'string "+" (subseq (%pea-hex (pea-sha256 (%pea-octets-of-string (prin1-to-string since)))) 0 8)) "")
                                 ".pea"))
-             (cached (and (probe-file file) (ignore-errors (pea-read file))))
+             (cached (and (probe-file file) (kpw-holds-p (kpw-by file)) (ignore-errors (pea-read file))))
+             (said (make-string-output-stream))
              (reuse (and cached
                          (equal (mapcar (lambda (s) (getf s :name)) (getf (pea-manifest cached) :systems)) systems)
                          (equal (pea-depends-on cached) deps)
@@ -60,7 +74,8 @@
                   (dolist (u (reverse unloaded)) (pea-load (first u) :systems (second u)))
                   (setq unloaded nil)
                   (kpw-own-definitions systems)
-                  (pea-mvm-layer dir systems :name name :depends-on deps :structs since))
+                  (let ((*standard-output* (make-broadcast-stream *standard-output* said)))
+                    (pea-mvm-layer dir systems :name name :depends-on deps :structs since)))
              ;; a layer of nothing replays nothing: every desk would read the source, and only be slower
              (unless (cdr layer) (error (format nil "~a: nothing of it was recorded" name)))
              (let ((octets (pea-build :name name :depends-on deps :systems sys
@@ -69,6 +84,7 @@
               (when order (format t "~&ORDER ~a: ~a~%" name (map 'string #'code-char order)))
               (ensure-directories-exist file)
               (%pea-write-file file octets)
+              (kpw-note-by file (kpw-kept-in (get-output-stream-string said)))
               (pea-register (pea-from-octets octets))
               (incf made))))
         (push (cons name (kpw-structs (pea-from-octets (%pea-read-file file)))) structs)

@@ -3556,7 +3556,7 @@ USAGE
     "${withs[@]}" > "$wdir/packages.json" || { rm -f "$lock"; die "kiln bootstrap: cannot resolve ${withs[*]}"; }
   rm -f "$lock"
   # THE DRIVERS, before the libraries (t420-entropy.lisp is there when natrium looks for a source)
-  local board="t420 t420-usb t420-usb-disk t420-data t420-entropy t420-net pc-xhci pc-base pc-hid pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-remote"
+  local board; board="$(desk_files "$vessel" base) t420 t420-usb t420-usb-disk t420-data t420-entropy t420-net pc-xhci pc-base pc-hid pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-remote" || exit 1
   local last="desk-jobs pc-update pc-live pc-live-system pc-partition pc-bootstrap"
   boot_system() {                                 # DIR NAME FILE...: NAME.asd over DIR/FILE.lisp
     local d=$1 n=$2; shift 2
@@ -3852,8 +3852,8 @@ EOF
   for f in package chrome workspace wm rack capture; do
     cp "$KILN_ROOT/glass/src/wm/$f.lisp" "$sys/src/glass-wm-$f.lisp"; done
   # THE FILES EVERY DESK HAS, one list for this and the PowerPC Mac's (vessel src/desk.files)
-  local dfiles; dfiles=$(desk_files "$vessel" desk) || exit 1
-  for f in $dfiles; do cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"; done
+  local bfiles dfiles; bfiles=$(desk_files "$vessel" base) && dfiles=$(desk_files "$vessel" desk) || exit 1
+  for f in $bfiles $dfiles; do cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"; done
   # the Terminal as a terminal: glass/term's VT grid and parser, quill as its line editor,
   # vessel's window over them (zero-term.lisp: nothing in it is the Zero's)
   [[ -d $KILN_ROOT/quill/src ]] || die "kiln t420: no quill checkout at $KILN_ROOT/quill"
@@ -3947,7 +3947,7 @@ EOF
      (:file "glass-packages") (:file "glass-wordlist") (:file "glass-record") (:file "glass-framebuffer") (:file "glass-clipboard")
      (:file "glass-text") (:file "glass-openlook") (:file "glass-look") (:file "glass-desk") (:file "glass-station-clock") (:file "glass-desk-apps")
      (:file "glass-wm-package") (:file "glass-wm-chrome") (:file "glass-wm-workspace") (:file "glass-wm-wm") (:file "glass-wm-rack") (:file "glass-wm-capture")
-     (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-data") (:file "t420-usb-audio") (:file "t420-wifi")
+     @BASE@ (:file "t420") (:file "t420-usb") (:file "t420-usb-disk") (:file "t420-data") (:file "t420-usb-audio") (:file "t420-wifi")
      (:file "t420-entropy") (:file "zero-ssh") (:file "app") (:file "t420-gpu")
      (:file "reel-packages")
      (:file "reel-h264-bits") (:file "reel-h264-tables") (:file "reel-h264-scaling-tables")
@@ -3965,7 +3965,7 @@ EOF
      (:file "glass-term") (:file "zero-rfbs")
      @DESK@ (:file "t420-settings") (:file "t420-net") (:file "t420-desk")))))
 EOF
-  sed -i "s/@DESK@/$(desk_components $dfiles)/" "$sys/t420-desk.asd"
+  sed -i "s/@BASE@/$(desk_components $bfiles)/; s/@DESK@/$(desk_components $dfiles)/" "$sys/t420-desk.asd"
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   # the Wi-Fi station's structures before the driver (t420-wifi) that sets their slots
   [[ -f $sys/src/wf-station.lisp ]] && sed -i 's/(:file "t420-wifi")/(:file "wf-aes") (:file "wf-sha1") (:file "wf-ccm") (:file "wf-aes-keywrap") (:file "wf-wpa") (:file "wf-station") (:file "wf-handshake") &/' "$sys/t420-desk.asd"

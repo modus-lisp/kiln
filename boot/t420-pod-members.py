@@ -21,7 +21,7 @@ scribe = re.findall(r'\(:file "([^"]+)"\)', m.group(1) + ')') if m else []
 for f in re.findall(r'\(:file "([^"]+)"\)', asd):
     order.append('scribe/' + f if f in scribe and not os.path.exists(os.path.join(sys_dir, 'src', f + '.lisp')) else f)
 
-BOARD = ('t420', 't420-usb', 't420-usb-disk', 't420-data', 't420-usb-audio', 't420-wifi', 't420-entropy')
+BOARD = ('desk-base', 't420', 't420-usb', 't420-usb-disk', 't420-data', 't420-usb-audio', 't420-wifi', 't420-entropy')
 DESK = ('t420-gpu', 't420-video', 't420-video-mpeg2', 't420-video-vc1', 'zero-term',
         't420-settings', 't420-shares', 't420-files', 'memory-app', 't420-net', 't420-desk', 't420-x64')
 MEMBERS = [  # name, dependencies, which desk files

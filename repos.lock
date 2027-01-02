@@ -21,7 +21,7 @@ comb            main             4e4617b9e58c470c97972dcb807f5f05ace5a3ee
 conch           master           3d90a0f1349f987336d24f19494881eb972f5f6f
 cram            master           b5715949a63c2f630a64212450c455a71b4b7fd8
 dist            main             85a6412964cf86669ff93ec5cb366110546bb2b1
-emissary        master           c7036927798957607bea07bb6e666357165fcab4
+emissary        master           3dde636d4b824d40c81809384369fb0d6c016eae
 folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-apple        master           639b6271e2d654e003b2dde175de8c87a6723570
 fs-ext4         main             86accce110d0cfbfa376680bdedca1ee261c4341
@@ -55,7 +55,7 @@ spool           master           77ab8a23439bcc2d2f1d8697d4225eb2f4fcb68c
 stage           main             eef665213ebd38b138390f9585bc0e9872d5709a
 stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
-vessel          main             0c30fcb2403619803e4a354dc19797cca0f37d62
+vessel          main             0e883995392796a92274875eb8dd618d9833c9cd
 warp            master           883d330c589eff1c758a64a2237d26c03ac57e13
 warren          master           92b32b301afe2ea9a7c68faf836061640f5d7db2
 webp-pure       master           098ac43c3d8757a85457e00ac2c918f9086d1dce

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""desk-windows OUT [DIR] -- WINDOWS.IMG for the "space/windows" window of the x64 desk (vessel src/pc-linux.lisp): Alpine Linux
+"""desk-windows OUT [DIR [OVER]] -- WINDOWS.IMG for the "space/windows" window of the x64 desk (vessel src/pc-linux.lisp): Alpine Linux
 with Wine, whose C: is made and which draws by Wayland, Mesa's OpenGL for Windows (from its builder's page) and Wine's Mono, for
 programs for .NET (from its own).  The desk's own layer runs 64-bit programs itself and has Wine for the others.  It goes into the root directory of the desk's partition
 beside LINUX.DAT, where /wine and /home stay, as desk-linux's LINUX.IMG does (or: ssh desk put-windows BYTES < OUT).
-The files are fetched from Alpine's server and put together in DIR (by default one that is gone afterwards), by this user:
-it wants a Linux/x86-64 with user namespaces, and 1 GB."""
+The files are fetched from Alpine's server and put together in DIR (by default one that is gone afterwards), by this user; those in
+the directory OVER, if it is given, take the place of the same names: a part of Wine that was corrected, say.  It wants a Linux/x86-64 with user namespaces, and 1 GB."""
 import hashlib, importlib.machinery, importlib.util, os, shutil, subprocess, sys, tarfile, tempfile, urllib.request
 VERSION = "3.25.1"; SITE = "https://dl-cdn.alpinelinux.org/alpine/v" + VERSION.rsplit(".", 1)[0]
 MESA = ("https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z",     # OpenGL without a graphics card's help
@@ -77,6 +77,7 @@ def main():
     top = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(sys.argv[1]))); os.makedirs(top, exist_ok=True); root = top + "/root"
     try:
         alpine(root); fetched(*MESA, root + "/tmp/mesa.7z"); mono(root); inside(root, PREFIX); trim(root)
+        if len(sys.argv) > 3: shutil.copytree(sys.argv[3], root, symlinks=True, dirs_exist_ok=True)
         linux.build(sys.argv[1], [(b"" if p.endswith("/.keep") and isinstance(d, bytes) else d, p, m) for d, p, m in linux.tree(root)])
         print("%s: %d MB" % (sys.argv[1], os.path.getsize(sys.argv[1]) >> 20))
     finally:

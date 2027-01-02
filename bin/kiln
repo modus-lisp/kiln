@@ -5081,6 +5081,11 @@ EOF
   fi
   local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel}
   [[ -f $vessel/src/desk.files && -f $modus/scripts/ppcmac-glass-payload.lisp ]] || die "kiln ppcmac: no vessel and modus in $KILN_ROOT"
+  local -a srcs=(fs-apple glass scribe cram brotli-pure cl-transport vessel natrium seal bobbin webrtc-data json-simple cl-nostr glass-webrtc fs-fat) env=()
+  for f in "${srcs[@]}"; do
+    [[ -d $KILN_ROOT/$f ]] || die "kiln ppcmac: no $f in $KILN_ROOT"
+    env+=("$(tr 'a-z-' 'A-Z_' <<< "$f")=$KILN_ROOT/$f/")
+  done
   if [[ -z $peas ]]; then peas=$out/peas; cmd_peas --kinds=i386 --out="$peas" "${withs[@]}"; fi
   peas=$(cd "$peas" && pwd -P)
   # the browser's half of remote access: kiln's built one
@@ -5095,9 +5100,7 @@ EOF
     || die "kiln ppcmac: the image build failed (see $out/image-build.log)"
   cp "$out/modus.elf.boot" "$out/modus.boot"; cp "$out/modus.elf.handover" "$out/modus.handover"
   # what it is made of, for a desk to tell another one by: every byte of it
-  local -a env=(CA_BUNDLE="${KILN_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}" KILN_PAYLOAD="$out/payload.js" KILN_PAYLOAD_GZ="$out/payload.js.gz" TMPDIR="$out/tmp")
-  for f in fs-apple glass scribe cram brotli-pure cl-transport vessel natrium seal bobbin webrtc-data json-simple cl-nostr glass-webrtc fs-fat; do
-    env+=("$(tr 'a-z-' 'A-Z_' <<< "$f")=$KILN_ROOT/$f/"); done
+  env+=(CA_BUNDLE="${KILN_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}" KILN_PAYLOAD="$out/payload.js" KILN_PAYLOAD_GZ="$out/payload.js.gz" TMPDIR="$out/tmp")
   local -a list=(sbcl --script "$modus/scripts/ppcmac-glass-payload.lisp" "$out/payload.list" --gateway --peas "$peas")
   env "${env[@]}" "${list[@]}" > /dev/null || die "kiln ppcmac: the list of files failed"
   if [[ -n $channel ]]; then

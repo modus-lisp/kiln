@@ -12,7 +12,7 @@ chirp           main             6d61d363cd0de7197c8e739127c97f7d679dd367
 chord           master           767e8a913b041e3af7d4724792b46bbf3a2a7026
 cl-consensus    master           bf119d8a2f70edd011024d9c836997d7d2920e35
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
-cl-nostr        master           6d73c388ba2d00d140b4be27ccdc4ed37ed7af46
+cl-nostr        master           6a4fcff88a679ff56c419dc7965d5d7eb0641c33
 cl-sev-snp      main             a17c5db659aaf64d4880cf034651f69436f3a936
 cl-smb          main             eb6ef6f5e0d0862700f3e4eea3b22b1faedf691a
 cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0

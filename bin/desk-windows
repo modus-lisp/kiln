@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """desk-windows OUT [DIR] -- WINDOWS.IMG for the "space/windows" window of the x64 desk (vessel src/pc-linux.lisp): Alpine Linux
-with Wine, for 64-bit programs, whose C: is made, and draws by Wayland.  It goes into the root directory of the desk's partition
+with Wine, for 64-bit programs, whose C: is made, and draws by Wayland, and Mesa's OpenGL for Windows (from its builder's page).  It goes into the root directory of the desk's partition
 beside LINUX.DAT, where /wine and /home stay, as desk-linux's LINUX.IMG does (or: ssh desk put-windows BYTES < OUT).
 The files are fetched from Alpine's server and put together in DIR (by default one that is gone afterwards), by this user:
 it wants a Linux/x86-64 with user namespaces, and 1 GB."""
 import hashlib, importlib.machinery, importlib.util, os, shutil, subprocess, sys, tarfile, tempfile, urllib.request
 VERSION = "3.25.1"; SITE = "https://dl-cdn.alpinelinux.org/alpine/v" + VERSION.rsplit(".", 1)[0]
+MESA = ("https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z",     # OpenGL without a graphics card's help
+        "13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c")
 PREFIX = r"""
 export HOME=/home USER=user WINEPREFIX=/wine WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all XDG_RUNTIME_DIR=/run/u PATH=/usr/bin:/bin:/usr/sbin:/sbin
 mkdir -p /home /run/u; chmod 700 /run/u
@@ -15,6 +17,10 @@ wineboot -i >/dev/null 2>&1 && wine reg add 'HKCU\Software\Wine\Drivers' /v Grap
 # not at every start: the menu's entries, and drivers of USB, game pads and Bluetooth, which are not there
 wine reg add 'HKCU\Software\Wine\DllOverrides' /v winemenubuilder.exe /d '' /f >/dev/null
 for s in winebus wineusb winehid winebth; do wine reg add "HKLM\System\CurrentControlSet\Services\\$s" /v Start /t REG_DWORD /d 4 /f >/dev/null; done; wineserver -w
+# OpenGL is Mesa's: for Wine by the links in C:, for the desk's own layer in any case
+apk add --virtual .un7 7zip >/dev/null 2>&1 && mkdir -p /usr/lib/mesa-windows && 7z e -y -o/usr/lib/mesa-windows /tmp/mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll >/dev/null && apk del .un7 >/dev/null 2>&1 || exit 1
+for f in opengl32 libgallium_wgl; do ln -sf /usr/lib/mesa-windows/$f.dll /wine/drive_c/windows/system32/$f.dll; done
+wine reg add 'HKCU\Software\Wine\DllOverrides' /v opengl32 /d native,builtin /f >/dev/null; wineserver -w
 wine cmd /c ver; wineserver -w
 """
 def alpine(root):
@@ -25,6 +31,10 @@ def alpine(root):
     os.mkdir(root); subprocess.check_call(["tar", "xzf", root + ".tar.gz", "-C", root])
     with open(root + "/etc/apk/repositories", "w") as f: f.write("%s/main\n%s/community\n" % (SITE, SITE))
     with open(root + "/etc/passwd", "a") as f: f.write("user:x:1000:1000:user:/home:/bin/sh\n")
+def fetched(url, want, to):
+    data = urllib.request.urlopen(url, timeout=300).read()
+    if hashlib.sha256(data).hexdigest() != want: sys.exit("desk-windows: %s is not what its sum says" % url)
+    with open(to, "wb") as f: f.write(data)
 def inside(root, script):
     """SCRIPT by the shell in ROOT, as root of a user namespace"""
     with open(root + "/tmp/make.sh", "w") as f: f.write(script)
@@ -57,7 +67,7 @@ def main():
     sys.dont_write_bytecode = True; spec = importlib.util.spec_from_loader("desk_linux", loader); linux = importlib.util.module_from_spec(spec); loader.exec_module(linux)
     top = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(sys.argv[1]))); os.makedirs(top, exist_ok=True); root = top + "/root"
     try:
-        alpine(root); inside(root, PREFIX); trim(root)
+        alpine(root); fetched(*MESA, root + "/tmp/mesa.7z"); inside(root, PREFIX); trim(root)
         linux.build(sys.argv[1], [(b"" if p.endswith("/.keep") and isinstance(d, bytes) else d, p, m) for d, p, m in linux.tree(root)])
         print("%s: %d MB" % (sys.argv[1], os.path.getsize(sys.argv[1]) >> 20))
     finally:

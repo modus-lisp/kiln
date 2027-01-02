@@ -3789,6 +3789,9 @@ USAGE
   [[ $media == 1 ]] && withs+=(warp-media/glass folio)
   # Media's Stations, internet radio: spool, whose station is a thread of its own, so --x64's desk only
   [[ $media == 1 && $x64 == 1 ]] && withs+=(spool)
+  # with the gateway, desks that ask each other things over its relays (vessel src/desk-emissary.lisp)
+  if [[ " ${withs[*]} " == *" glass-webrtc/nostr-lean "* && " ${withs[*]} " != *" emissary "* ]] \
+     && { if [[ $workspace == 1 ]]; then [[ -d $KILN_ROOT/emissary ]]; else [[ -n $(pin_of emissary) ]]; fi; }; then withs+=(emissary); fi
   [[ -z $wifi_fw || -f $wifi_fw ]] || die "kiln t420: no WiFi firmware file $wifi_fw"
   [[ -z $card || $x64 == 1 ]] || die "kiln t420: --card is for --x64's disk (the BIOS one has no partition)"
   [[ -z $card || -d $card ]] || die "kiln t420: no directory $card"
@@ -5033,7 +5036,7 @@ cmd_mac() {
 # scripts/ppcmac/; its payload's order is scripts/ppcmac-glass-payload.lisp.
 cmd_ppcmac() {
   local out="" channel="" build=0 workspace=0 disk="" peas="" f
-  local -a withs=(glass/wm-core glass/desk-apps glass/term glass/repl glass-webrtc/nostr-lean fs-fat warren cl-smb cl-nostr/blossom-fs quill conch)
+  local -a withs=(glass/wm-core glass/desk-apps glass/term glass/repl glass-webrtc/nostr-lean fs-fat warren cl-smb cl-nostr/blossom-fs quill conch emissary)
   while [[ $# -gt 0 ]]; do
     local arg=$1 val=""
     [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }

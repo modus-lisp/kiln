@@ -3331,6 +3331,13 @@ EOF
 }
 
 # t420_fetch_forms -- the guest's half of t420_pieces: (kz-fetch BASE LIST), the octets or NIL
+# desk_files VESSEL GROUP: a group of the files every desk has (vessel src/desk.files)
+desk_files() {
+  local l; l=$(sed -n "s/^$2: *//p" "$1/src/desk.files") && [[ -n $l ]] || die "kiln: no $2 in $1/src/desk.files"
+  printf '%s\n' "$l"
+}
+desk_components() { local f; for f in "$@"; do printf '(:file "%s") ' "$f"; done; }
+
 t420_fetch_forms() {
   # FNV-1a in two 16-bit halves: i386's fixnums are 30 bits, so h * 16777619 was a bignum at
   # every byte -- 0.2 s a 16 KB piece under QEMU, 50x this.  (h*p mod 2^32, p = 2^24 + 403.)
@@ -3549,7 +3556,7 @@ USAGE
   rm -f "$lock"
   # THE DRIVERS, before the libraries (t420-entropy.lisp is there when natrium looks for a source)
   local board="t420 t420-usb t420-usb-disk t420-data t420-entropy t420-net pc-xhci pc-base pc-hid pc-files pc-disk pc-ata pc-ahci pc-nvme pc-usb-disk pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-remote"
-  local last="pc-update pc-live pc-live-system pc-partition pc-bootstrap"
+  local last="desk-jobs pc-update pc-live pc-live-system pc-partition pc-bootstrap"
   boot_system() {                                 # DIR NAME FILE...: NAME.asd over DIR/FILE.lisp
     local d=$1 n=$2; shift 2
     printf '(asdf:defsystem :%s :serial t :components (%s))\n' "$n" "$(printf '(:file "%s") ' "$@")" > "$d/$n.asd"
@@ -3843,13 +3850,15 @@ EOF
   # the desk with it wherever the image has it, as the phone's and the Mac's do
   for f in package chrome workspace wm rack capture; do
     cp "$KILN_ROOT/glass/src/wm/$f.lisp" "$sys/src/glass-wm-$f.lisp"; done
+  # THE FILES EVERY DESK HAS, one list for this and the PowerPC Mac's (vessel src/desk.files)
+  local dfiles; dfiles=$(desk_files "$vessel" desk) || exit 1
+  for f in $dfiles; do cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"; done
   # the Terminal as a terminal: glass/term's VT grid and parser, quill as its line editor,
   # vessel's window over them (zero-term.lisp: nothing in it is the Zero's)
   [[ -d $KILN_ROOT/quill/src ]] || die "kiln t420: no quill checkout at $KILN_ROOT/quill"
   for f in package port keys buffer history render editor; do
     cp "$KILN_ROOT/quill/src/$f.lisp" "$sys/src/quill-$f.lisp"; done
   cp "$KILN_ROOT/glass/src/term.lisp" "$sys/src/glass-term.lisp"
-  cp "$vessel/src/zero-term.lisp" "$sys/src/zero-term.lisp"
   # a remote viewer: the Zero's RFB server, here in the desk's own process -- its screen is the
   # desk's framebuffer (t420-desk.lisp T4-RFB-SCREEN) and the desk's frame loop ticks it
   cp "$vessel/src/zero-rfbs.lisp" "$sys/src/zero-rfbs.lisp"
@@ -3878,15 +3887,7 @@ EOF
   cp "$vessel/src/t420-video.lisp" "$sys/src/t420-video.lisp"
   cp "$vessel/src/t420-video-mpeg2.lisp" "$sys/src/t420-video-mpeg2.lisp"
   cp "$vessel/src/t420-video-vc1.lisp" "$sys/src/t420-video-vc1.lisp"
-  cp "$vessel/src/t420-remote.lisp" "$sys/src/t420-remote.lisp"
-  cp "$vessel/src/desk-settings.lisp" "$sys/src/desk-settings.lisp"
   cp "$vessel/src/t420-settings.lisp" "$sys/src/t420-settings.lisp"
-  # Files: warren over the data volume (warren from --with, installed after), and file shares
-  # on the network mounted beside it (cl-smb from --with)
-  cp "$vessel/src/t420-shares.lisp" "$sys/src/t420-shares.lisp"
-  cp "$vessel/src/t420-files.lisp" "$sys/src/t420-files.lisp"
-  # Memory: the young space, snapshot and browsed (vessel's memory-app.lisp)
-  cp "$vessel/src/memory-app.lisp" "$sys/src/memory-app.lisp"
   cp "$vessel/src/app.lisp" "$sys/src/app.lisp"
   cp "$vessel/src/t420-net.lisp" "$vessel/src/t420-desk.lisp" "$sys/src/"
   # --x64: the UEFI platform layer, LAST (it replaces i386 calls of t420.lisp and t420-desk.lisp); its half
@@ -3912,7 +3913,7 @@ EOF
     cp "$modus/net/wifi.lisp" "$sys/src/wf-station.lisp"
     cp "$modus/net/wpa.lisp" "$sys/src/wf-handshake.lisp"
   fi
-  local pcf="pc-base pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power pc-power-menu t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-shot-card pc-screenshot pc-film pc-look pc-session"
+  local pcf="pc-base pc-hid pc-ohci pc-uhci pc-files pc-disk pc-volumes pc-ata pc-ahci pc-nvme pc-usb-disk pc-hda pc-usb-net pc-usb-rtl8153 pc-rtl8169 pc-igb t420-wifi-keep pc-i2c-hid pc-power t420-dvi pc-nv pc-nv-2d pc-kepler pc-kepler-disp pc-kepler-desk pc-kepler-present pc-kepler-gr-data pc-kepler-falcon pc-kepler-switch pc-kepler-gr pc-kepler-clock pc-kepler-memory pc-kepler-asm shader pc-kepler-shader pc-kepler-3d pc-kepler-compute pc-kepler-demo pc-kepler-gpu pc-game sound pc-nv-asm pc-nv-fw pc-nv-boot pc-nv-falcon pc-nv-gsp pc-nv-ce pc-nv-gr pc-nv-disp pc-nv-3d pc-nv-run pc-gpu-bench pc-fluid pc-shot-card $(desk_files "$vessel" more) pc-film"
   for f in $pcf; do
     [[ $x64 == 1 && -f $vessel/src/$f.lisp ]] && cp "$vessel/src/$f.lisp" "$sys/src/$f.lisp"
   done
@@ -3960,9 +3961,10 @@ EOF
      (:file "t420-video") (:file "t420-video-mpeg2") (:file "t420-video-vc1")
      (:file "quill-package") (:file "quill-port") (:file "quill-keys") (:file "quill-buffer")
      (:file "quill-history") (:file "quill-render") (:file "quill-editor")
-     (:file "glass-term") (:file "zero-term") (:file "zero-rfbs")
-     (:file "t420-remote") (:file "desk-settings") (:file "t420-settings") (:file "t420-shares") (:file "t420-files") (:file "memory-app") (:file "t420-net") (:file "t420-desk")))))
+     (:file "glass-term") (:file "zero-rfbs")
+     @DESK@ (:file "t420-settings") (:file "t420-net") (:file "t420-desk")))))
 EOF
+  sed -i "s/@DESK@/$(desk_components $dfiles)/" "$sys/t420-desk.asd"
   [[ $x64 == 1 ]] && sed -i 's/(:file "t420-desk")))))/(:file "t420-desk") (:file "t420-x64")))))/' "$sys/t420-desk.asd"
   # the Wi-Fi station's structures before the driver (t420-wifi) that sets their slots
   [[ -f $sys/src/wf-station.lisp ]] && sed -i 's/(:file "t420-wifi")/(:file "wf-aes") (:file "wf-sha1") (:file "wf-ccm") (:file "wf-aes-keywrap") (:file "wf-wpa") (:file "wf-station") (:file "wf-handshake") &/' "$sys/t420-desk.asd"
@@ -4091,7 +4093,7 @@ EOF
   # volume, not here.  Over zero-gateway.lisp's environment, CA bundle and payload.
   if [[ " ${wsys[*]} " == *" glass-webrtc/nostr-lean "* ]]; then
     local tg="$wdir/t420-gateway" gcomp; mkdir -p "$tg"
-    cp "$vessel/src/zero-gateway.lisp" "$vessel/src/t420-gateway.lisp" "$tg/"
+    cp "$vessel/src/zero-gateway.lisp" "$tg/"
     # SOCKETS: the desk's own network is modus's one-connection TCP and has no SB-BSD-SOCKETS under
     # it (%SBS-OPEN undefined, no resolver), and the relays are many connections on threads -- so
     # the Zero's layer, many TCP connections and UDP over one receive pump, and SB-BSD-SOCKETS over
@@ -4110,19 +4112,16 @@ EOF
       cp "$src" "$ts/$f.lisp"
     done
     gcomp=$(board_gateway_extras "$tg" zero-gateway t420) || exit 1
-    # SSH into the desk and updates over it (vessel src/pc-update.lisp): conch's server on these sockets
-    local ucomp=""
+    # SSH into the desk, releases found, checked and taken while it runs, and the image itself into the version of
+    # the disk that is not running (pc-update.lisp); the desk's own partition made larger while it runs
+    local nfiles=t420-gateway before="" after=""
     if [[ $x64 == 1 && -f $vessel/src/pc-update.lisp && " ${wsys[*]} " == *" conch "* ]]; then
-      cp "$vessel/src/pc-update.lisp" "$tg/"; ucomp='(:file "pc-update")'
-      # the desk's own partition made larger while it runs
-      # releases found, checked and taken while the desk runs
-      [[ -f $vessel/src/pc-live.lisp && " ${wsys[*]} " == *" cl-nostr "* ]] && {
-        cp "$vessel/src/pc-live.lisp" "$modus/lib/live-structs.lisp" "$tg/"; ucomp+=' (:file "live-structs") (:file "pc-live")'
-        # ... and the image itself, into the version of the disk that is not running
-        [[ -f $vessel/src/pc-live-system.lisp ]] && { cp "$vessel/src/pc-live-system.lisp" "$tg/"; ucomp+=' (:file "pc-live-system")'; }; }
-      [[ -f $vessel/src/pc-partition.lisp ]] && { cp "$vessel/src/pc-partition.lisp" "$tg/"; ucomp+=' (:file "pc-partition")'; }
+      nfiles=$(desk_files "$vessel" net) || exit 1
+      cp "$vessel/src/pc-update.lisp" "$vessel/src/pc-partition.lisp" "$modus/lib/live-structs.lisp" "$tg/"
+      before='(:file "pc-update") (:file "live-structs")' after='(:file "pc-partition")'
     fi
-    printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ($scomp (:file \"zero-gateway\") $gcomp (:file \"t420-gateway\") $ucomp))" > "$tg/t420-gateway.asd"
+    for f in $nfiles; do cp "$vessel/src/$f.lisp" "$tg/"; done
+    printf '%s\n' "(asdf:defsystem :t420-gateway :serial t :components ($scomp (:file \"zero-gateway\") $gcomp $before $(desk_components $nfiles) $after))" > "$tg/t420-gateway.asd"
     (cd "$wdir" && tar cf t420-gateway.tar t420-gateway)
     wsys+=(t420-gateway)
     [[ $peas == 1 ]] && podlast+=(t420-gateway)
@@ -4136,7 +4135,7 @@ EOF
     # CLAUDE CODE in a window (vessel src/pc-linux.lisp), a Linux program in a space of its own (modus
     # docs/spaces.md), over the sockets and the disk files above.  Its programs are not in the image:
     # kiln/bin/desk-linux makes the file, and a disk without one has no such window.
-    if [[ $x64 == 1 && -n $ucomp && -f $vessel/src/pc-linux.lisp && -f $mnet/x64-linux-disk.lisp ]]; then
+    if [[ $x64 == 1 && -n $after && -f $vessel/src/pc-linux.lisp && -f $mnet/x64-linux-disk.lisp ]]; then
       local tx="$wdir/t420-linux"; mkdir -p "$tx"
       cp "$mnet"/x64-{spaces,linux,linux-net,linux-disk,linux-wayland,linux-bus,linux-sound,linux-android,linux-android-net,linux-android-init,linux-android-screen,linux-freeze}.lisp "$vessel"/src/{qr,pc-linux,pc-linux-ask,pc-android}.lisp "$tx/"
       # which of them this image has: what is frozen by one is of no use to another

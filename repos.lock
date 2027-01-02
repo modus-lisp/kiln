@@ -12,7 +12,7 @@ chirp           main             6d61d363cd0de7197c8e739127c97f7d679dd367
 chord           master           767e8a913b041e3af7d4724792b46bbf3a2a7026
 cl-consensus    master           bf119d8a2f70edd011024d9c836997d7d2920e35
 cl-frpc         main             0552ce6e5faadb3a71c58b355928f5e33d261d66
-cl-nostr        master           6d73c388ba2d00d140b4be27ccdc4ed37ed7af46
+cl-nostr        master           6a4fcff88a679ff56c419dc7965d5d7eb0641c33
 cl-sev-snp      main             a17c5db659aaf64d4880cf034651f69436f3a936
 cl-smb          main             eb6ef6f5e0d0862700f3e4eea3b22b1faedf691a
 cl-tor          master           04ad4d409a15ccd79345722c1e0749966d8dada0
@@ -25,7 +25,7 @@ folio           master           f1f881cabeee0cbcf56462df3325577347cab8b0
 fs-ext4         main             86accce110d0cfbfa376680bdedca1ee261c4341
 fs-fat          main             7a6a75bbc9fd2290b4163f0148dfef40dc6f5d2d
 gesso           master           b1aed751c1dce5e4565b8d74862bf9423c19ffc7
-glass           master           8faf2fe9156c0051bc9091324d8da2057c262f7c
+glass           master           694767a020d2c47451c8861638415dbde209f2ba
 glass-apps      master           9151946b6bd63dc3b839c25f50a1e9925e93555b
 glass-sdl       master           5dc7f064feb5ee95046c6d5dfbf0ffd822dafac2
 glass-webrtc    master           2ab923663d306098e3824721476d3bd5bdb9738f
@@ -55,7 +55,7 @@ stave           master           765917553c158950983adf3059c22c8cb21dbb67
 stencil         master           41b112ce191a01a18e4c547d3404ffb1e7472fc5
 vessel          main             6a96397505a9a986a3d8a42d843378f27c46fb27
 warp            master           883d330c589eff1c758a64a2237d26c03ac57e13
-warren          master           80473bf040ecc336eb51ff0c23a44e098c9ba9a2
+warren          master           92b32b301afe2ea9a7c68faf836061640f5d7db2
 webp-pure       master           098ac43c3d8757a85457e00ac2c918f9086d1dce
 webrtc-data     main             8f17d3bd3e7cb0538a0b827fe88b2a05b8bb37c3
 webrtc-media    master           99ad3d260f08b33a7940e7f0945f6eff5d55e3bc

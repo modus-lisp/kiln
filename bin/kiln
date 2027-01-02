@@ -17,6 +17,7 @@
 #   kiln mac ...          the Mac app: modus in a native window, running the desk
 #   kiln bootstrap --sd-image=OUT.img   a small disk that fetches the desk from a signed release
 #   kiln t420 --sd-image=OUT.img   the desk on a PC (ThinkPad T420): a disk to boot
+#   kiln ppcmac --out=DIR the desk on a PowerPC Mac (a G4)
 #   kiln peas SYSTEM...   peas of SYSTEM and what it needs: source + a compiled layer for
 #                         every kind of modus image (32-bit, x64, AArch64), one set for all
 #   kiln profiles         saved flag sets: kiln local ... --save-profile=NAME
@@ -5027,6 +5028,94 @@ cmd_mac() {
   note "built $app: run it with kiln mac run${app_name:+ --app=$app_name}"
 }
 
+# THE DESK ON A POWERPC MAC (a G4 of 640 MB or more, New World).  What is the T420's here too: the files every desk has
+# (vessel src/desk.files) over the same libraries' peas.  The machine's own, its drivers among it, is modus
+# scripts/ppcmac/; its payload's order is scripts/ppcmac-glass-payload.lisp.
+cmd_ppcmac() {
+  local out="" channel="" build=0 workspace=0 disk="" peas="" f
+  local -a withs=(glass/wm-core glass/desk-apps glass/term glass/repl glass-webrtc/nostr-lean fs-fat warren cl-smb cl-nostr/blossom-fs quill conch)
+  while [[ $# -gt 0 ]]; do
+    local arg=$1 val=""
+    [[ $arg == *=* ]] && { val=${arg#*=}; arg=${arg%%=*}; }
+    case $arg in
+      --out) out=${val:?--out=DIR} ;;
+      --channel) channel=${val:?--channel=NAME} ;;
+      --build) build=${val:?--build=N} ;;
+      --with) withs+=("${val:?--with=SYSTEM}") ;;
+      --peas) peas=${val:?--peas=DIR} ;;
+      --disk) disk=${val:?--disk=OUT.img} ;;
+      --workspace) workspace=1 ;;
+      -h|--help)
+        cat <<'EOF'
+kiln ppcmac --out=DIR [--channel=NAME --build=N] [--disk=OUT.img] [--with=SYSTEM] [--peas=DIR] [--workspace]
+
+The desk for a PowerPC Mac (a G4 with 640 MB or more), into DIR:
+  modus-core.mdz   the system, its libraries loaded and translated: what a release of it is
+  modus.boot       the first stage Open Firmware loads; modus.handover, the same started by another
+  modus.elf        the image alone
+
+  --channel=NAME   the desk is build --build=N of the releases called NAME, and takes later ones as its
+                   settings allow (boot/release-system.py and release.lisp publish them)
+  --disk=OUT.img   also a disk to boot, an HFS volume with room for two versions of the system
+  --with=SYSTEM    another library in it
+  --peas=DIR       the libraries' peas, made before (kiln peas --kinds=i386), instead of making them
+  --workspace      the checkouts beside kiln as they are, instead of repos.lock's commits
+
+Needs qemu-system-ppc (or the one MACRUN_QEMU names), which runs the image once to load it.
+About 25 minutes the first time.
+EOF
+        return ;;
+      *) die "kiln ppcmac: unknown option $arg (try --help)" ;;
+    esac
+    shift
+  done
+  [[ -n $out ]] || die "kiln ppcmac: --out=DIR is required (try --help)"
+  [[ $build =~ ^[0-9]+$ && $channel != *[\"\\]* ]] || die "kiln ppcmac: --channel=NAME --build=N"
+  for f in sbcl python3 git gzip; do command -v "$f" > /dev/null 2>&1 || die "kiln ppcmac: missing $f"; done
+  command -v "${MACRUN_QEMU:-qemu-system-ppc}" > /dev/null 2>&1 || die "kiln ppcmac: no qemu-system-ppc (MACRUN_QEMU names one)"
+  mkdir -p "$out/tmp"; out=$(cd "$out" && pwd -P)
+  if [[ $workspace == 0 ]]; then
+    local -a repos=(); for f in "${withs[@]}"; do repos+=("${f%%/*}"); done
+    KILN_ROOT=$(zero_sources vessel modus fs-apple -- "${repos[@]}") || exit 1
+    note "ppcmac: sources at repos.lock's pins in $KILN_ROOT"
+  fi
+  local modus=${KILN_MODUS:-$KILN_ROOT/modus} vessel=${KILN_VESSEL:-$KILN_ROOT/vessel}
+  [[ -f $vessel/src/desk.files && -f $modus/scripts/ppcmac-glass-payload.lisp ]] || die "kiln ppcmac: no vessel and modus in $KILN_ROOT"
+  if [[ -z $peas ]]; then peas=$out/peas; cmd_peas --kinds=i386 --out="$peas" "${withs[@]}"; fi
+  peas=$(cd "$peas" && pwd -P)
+  # the browser's half of remote access: kiln's built one
+  local js=${KILN_PAYLOAD:-$KILN_ETC/payload.js}
+  [[ -s $js ]] || die "kiln ppcmac: no browser client at $js (KILN_PAYLOAD names one; kiln t420 makes it)"
+  cp "$js" "$out/payload.js"; gzip -9nc "$js" > "$out/payload.js.gz"
+  note "ppcmac: the image, from $modus ($(git -C "$modus" rev-parse --short HEAD 2>/dev/null))"
+  # started by the firmware from a disk's second partition; natively, with the collector that compacts in place
+  (cd "$modus" && MODUS_PPCMAC_DEFAULT='hd:2,\\:tbxi' MODUS_SYMMAP="$out/modus.symmap" MODUS_NET_BUILD=1 MODUS_SSH_BUILD=1 MODUS_NET_NOAUTO=1 \
+     MODUS_PPC_JIT=1 MODUS_PPC_INPLACE=1 MODUS_VESSEL="$vessel" MODUS_CL_REPL_OUT="$out/modus.elf" \
+     sbcl --dynamic-space-size 12288 --script mvm/build-ppcmac-cl-repl.lisp > "$out/image-build.log" 2>&1) \
+    || die "kiln ppcmac: the image build failed (see $out/image-build.log)"
+  cp "$out/modus.elf.boot" "$out/modus.boot"; cp "$out/modus.elf.handover" "$out/modus.handover"
+  # what it is made of, for a desk to tell another one by: every byte of it
+  local -a env=(CA_BUNDLE="${KILN_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}" KILN_PAYLOAD="$out/payload.js" KILN_PAYLOAD_GZ="$out/payload.js.gz" TMPDIR="$out/tmp")
+  for f in fs-apple glass scribe cram brotli-pure cl-transport vessel natrium seal bobbin webrtc-data json-simple cl-nostr glass-webrtc fs-fat; do
+    env+=("$(tr 'a-z-' 'A-Z_' <<< "$f")=$KILN_ROOT/$f/"); done
+  local -a list=(sbcl --script "$modus/scripts/ppcmac-glass-payload.lisp" "$out/payload.list" --gateway --peas "$peas")
+  env "${env[@]}" "${list[@]}" > /dev/null || die "kiln ppcmac: the list of files failed"
+  if [[ -n $channel ]]; then
+    local id; id=$( (cat "$out/modus.elf"; cut -f2 "$out/payload.list" | while IFS= read -r f; do cat "$f"; done; echo "$build") | sha256sum | cut -c1-40)
+    env "${env[@]}" "${list[@]}" --release "$channel" "$build" "$id" > /dev/null || die "kiln ppcmac: the list of files failed"
+  fi
+  note "ppcmac: loading the desk into it under QEMU (~5 min)"
+  env "${env[@]}" python3 -u "$modus/scripts/ppcmac/core-save.py" "$out/modus.elf" "$out/payload.list" "$out/modus-core.mdz" --log "$out/core-boot.log" \
+    > "$out/core.log" 2>&1 || die "kiln ppcmac: saving the core failed (see $out/core.log and $out/core-boot.log)"
+  # a library compiled from source would only be slower; a form that failed is a desk without what followed it
+  ! grep -am1 'PEA-FAILED\|payload error:' "$out/core-boot.log" >&2 || die "kiln ppcmac: see $out/core-boot.log"
+  if [[ -n $disk ]]; then
+    env "${env[@]}" sbcl --script "$modus/scripts/ppcmac-disk.lisp" "$out/modus-core.mdz" "$disk" --loader "$out/modus.boot" --slots 40 --size 128 > "$out/disk.log" 2>&1 \
+      || die "kiln ppcmac: the disk failed (see $out/disk.log)"
+  fi
+  note "ppcmac: $(stat -c %s "$out/modus-core.mdz") bytes in $out/modus-core.mdz${disk:+, and $disk}"
+}
+
 usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//; $d'; }
 
 case "${1:-}" in
@@ -5040,6 +5129,7 @@ case "${1:-}" in
   android) shift; cmd_android "$@" ;;
   zero) shift; cmd_zero "$@" ;;
   t420) shift; cmd_t420 "$@" ;;
+  ppcmac) shift; cmd_ppcmac "$@" ;;
   bootstrap) shift; cmd_bootstrap "$@" ;;
   peas) shift; cmd_peas "$@" ;;
   desktop) shift; cmd_desktop "$@" ;;

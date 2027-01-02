@@ -113,7 +113,7 @@ since GitHub runs Linux only. kiln's own tests are `bin/test`.
 | `kiln sessions` | the sessions on this machine, and which are running |
 | `kiln bundle [--zip]` | the sources + a launcher, in a folder you can move |
 | `kiln image TARGET` | **bare-metal** modus: build the kernel, boot it under QEMU, check a probe ([below](#the-attestable-image)) |
-| `kiln ios`, `android`, `mac`, `t420` | the desk on a phone, a Mac app, a PC |
+| `kiln ios`, `android`, `mac`, `t420`, `ppcmac` | the desk on a phone, a Mac app, a PC, a PowerPC Mac |
 | `kiln lock` | refresh `repos.lock` from the org's live refs |
 | `kiln sync [DIR]` | every org repo beside kiln: clone what's missing, fast-forward what's safe |
 | `kiln run NAME [ARG ...]` | `NAME/bin/NAME` from the workspace (`MODUS_LISP`, default kiln's parent) |
@@ -510,7 +510,14 @@ sudo dd if=pc.img of=/dev/sdX bs=4M conv=fsync
 sudo cmp -n $(stat -c %s pc.img) pc.img /dev/sdX
 ```
 
-To put it on an existing FAT32 partition instead (e.g. a spare one on the internal drive),
+**A PowerPC Mac** (a G4 with 640 MB or more) has the same desk, from the same list of files (vessel's
+`src/desk.files`), with its own drivers:
+
+```sh
+bin/kiln ppcmac --out=mac --disk=mac.img
+```
+
+To put the PC's on an existing FAT32 partition instead (e.g. a spare one on the internal drive),
 copy the image's files onto it; a boot manager there (systemd-boot works; GRUB's chainload
 does not) starts `\EFI\BOOT\BOOTX64.EFI`:
 
